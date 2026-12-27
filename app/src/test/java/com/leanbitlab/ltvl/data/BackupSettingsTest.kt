@@ -66,7 +66,8 @@ class BackupSettingsTest {
     }
 
     /** What describes one TV. Banner paths have their own test. */
-    private val local = setOf("defaults_created", "import_offered", "last_seen_build", "weather_cache", "hidden_watch_next_program_ids", "disabled_apps")
+    private val local = setOf("defaults_created", "import_offered", "last_seen_build", "weather_cache", "hidden_watch_next_program_ids", "disabled_apps",
+        "tenza_maj_verifiee", "tenza_maj_plus_tard")
 
     @Test
     fun everySettingIsInTheBackup() {
@@ -100,7 +101,7 @@ class BackupSettingsTest {
         prefs.setCustomBanner("a.b", "/data/x")
         prefs.hiddenWatchIds = setOf("7")
         backup.import(exported { keys().asSequence().toList().forEach(::remove); put("hidden_watch_next_program_ids", org.json.JSONArray(listOf("12"))) })
-        assertEquals("FFFFFF", prefs.accentColor)
+        assertEquals("10E39A", prefs.accentColor)
         assertEquals(5L, prefs.lastSeenBuild)
         assertEquals("/data/x", prefs.customBanner("a.b"))
         assertEquals(setOf("7"), prefs.hiddenWatchIds)

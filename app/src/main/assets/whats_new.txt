@@ -1,4 +1,3 @@
-- L2TvLauncher is LTvLauncher rebuilt as a native Android app: it starts faster and uses less memory.
-- The status bar can show weather, TV inputs, a notification bell, the network and data usage.
-- You can set a custom banner for any app and add spacers between rows.
-- The launcher is translated into 15 languages and supports right-to-left layouts.
+- Mise à jour directe : TenzaOS te prévient et s’installe tout seul, sans perdre tes réglages.
+- Atelier > Système > Rechercher des mises à jour.
+- Atelier > Barre d’état > Heure > Régler l’heure.

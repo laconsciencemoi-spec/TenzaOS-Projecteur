@@ -1,10 +1,13 @@
 package com.leanbitlab.ltvl.system
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageInstaller
 import android.os.Build
-import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import androidx.core.content.pm.PackageInfoCompat
 import com.leanbitlab.ltvl.media.openHttp
 import com.leanbitlab.ltvl.media.readCapped
 import com.leanbitlab.ltvl.media.replaceFile
@@ -12,9 +15,11 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-private const val LATEST = "https://api.github.com/repos/LeanBitLab/L2TvLauncher/releases/latest"
+/** Where the versions of TenzaOS Projecteur are published. */
+const val DEPOT = "laconsciencemoi-spec/TenzaOS-Projecteur"
 
 private const val MAX_JSON = 1024 * 1024
+private const val MAX_APK = 100L * 1024 * 1024
 
 class Release(val version: String, val apkUrl: String)
 
@@ -30,28 +35,23 @@ internal fun isNewer(latest: String, current: String): Boolean {
     return '-' !in latest && '-' in current // the final version after its beta
 }
 
-/** The APK for this device's CPU, else the universal one. */
-internal fun pickApk(names: List<String>, abis: Array<String>): String? =
-    abis.firstNotNullOfOrNull { abi -> names.firstOrNull { Regex(Regex.escape(abi) + "(?![A-Za-z0-9_])") in it && it.endsWith(".apk") } }
-        ?: names.firstOrNull { "universal" in it && it.endsWith(".apk") }
+/** The answer of GitHub, or null if it holds no app. */
+internal fun readRelease(json: String): Release? = runCatching {
+    val release = JSONObject(json)
+    val assets = release.getJSONArray("assets")
+    (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name").endsWith(".apk") }
+        ?.let { Release(release.getString("tag_name").trimStart('v', 'V'), it.getString("browser_download_url")) }
+}.getOrNull()
 
 /** Blocks: run off the main thread. Null if the check failed. */
 fun latestRelease(): Release? = runCatching {
-    val conn = openHttp(LATEST) ?: return null
-    val json = try { JSONObject(conn.readCapped(MAX_JSON) ?: return null) } finally { conn.disconnect() }
-    val assets = json.getJSONArray("assets")
-    val urls = (0 until assets.length()).associate { assets.getJSONObject(it).let { a -> a.getString("name") to a.getString("browser_download_url") } }
-    val name = pickApk(urls.keys.toList(), Build.SUPPORTED_ABIS) ?: return null
-    Release(json.getString("tag_name"), urls.getValue(name))
+    val conn = openHttp("https://api.github.com/repos/$DEPOT/releases/latest") ?: return null
+    try { conn.readCapped(MAX_JSON)?.let(::readRelease) } finally { conn.disconnect() }
 }.getOrNull()
-
-/** Android 5 and 6 install only from a file that the installer can read itself. */
-private fun updateDir(context: Context) =
-    File(if (Build.VERSION.SDK_INT >= 24) context.cacheDir else context.externalCacheDir ?: throw IOException("No shared storage"), "updates").apply { mkdirs() }
 
 /** Blocks. Downloads to the cache, reporting percent; a failed download leaves no file. */
 fun download(context: Context, release: Release, onProgress: (Int) -> Unit): File? = runCatching {
-    val dir = updateDir(context)
+    val dir = File(context.cacheDir, "updates").apply { mkdirs() }
     File(dir, "update.apk").also { apk -> replaceFile(apk, dir) { part -> fetch(release.apkUrl, part, onProgress) } }
 }.getOrNull()
 
@@ -69,6 +69,7 @@ private fun fetch(address: String, part: File, onProgress: (Int) -> Unit) {
                     if (n < 0) break
                     out.write(buffer, 0, n)
                     done += n
+                    if (done > MAX_APK) throw IOException("Too large")
                     val percent = if (total > 0) (done * 100 / total).toInt() else 0
                     if (percent != last) onProgress(percent).also { last = percent }
                 }
@@ -80,9 +81,55 @@ private fun fetch(address: String, part: File, onProgress: (Int) -> Unit) {
     }
 }
 
-/** Opens the system installer, which checks the signature matches the installed app. */
-fun installIntent(context: Context, apk: File): Intent {
-    val uri = if (Build.VERSION.SDK_INT >= 24) FileProvider.getUriForFile(context, "${context.packageName}.updates", apk) else Uri.fromFile(apk)
-    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+/**
+ * Blocks. Hands the file to Android, which refuses it unless it has the signature of the installed app.
+ * The first time Android asks the user; from Android 12 on, an app may then replace itself without a question.
+ * False if the file is not a newer TenzaOS or could not be handed over.
+ */
+fun install(context: Context, apk: File): Boolean = runCatching {
+    val packages = context.packageManager
+    val info = packages.getPackageArchiveInfo(apk.path, 0) ?: return false
+    if (info.packageName != context.packageName) return false
+    if (PackageInfoCompat.getLongVersionCode(info) <= PackageInfoCompat.getLongVersionCode(packages.getPackageInfo(context.packageName, 0))) return false
+    val installer = packages.packageInstaller
+    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+        setAppPackageName(context.packageName)
+        setSize(apk.length())
+        if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+    }
+    val id = installer.createSession(params)
+    try {
+        installer.openSession(id).use { session ->
+            session.openWrite("tenzaos", 0, apk.length()).use { out ->
+                apk.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0 // Android adds the result to it
+            session.commit(PendingIntent.getBroadcast(context, id, Intent(context, InstallReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or mutable).intentSender)
+        }
+    } catch (e: Exception) {
+        runCatching { installer.abandonSession(id) }
+        throw e
+    }
+    true
+}.getOrDefault(false)
+
+/** What Android answers to [install]. A success is never seen here: the app has been replaced and starts again. */
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val ask = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
+                runCatching { context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { onFailed?.invoke() }
+            }
+            else -> onFailed?.invoke()
+        }
+    }
+
+    companion object {
+        /** Set by the page that shows the progress. Main thread. */
+        var onFailed: (() -> Unit)? = null
+    }
 }

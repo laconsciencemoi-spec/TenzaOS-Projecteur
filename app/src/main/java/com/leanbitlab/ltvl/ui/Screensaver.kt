@@ -22,7 +22,13 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
 import com.leanbitlab.ltvl.LtvApp
+import com.leanbitlab.ltvl.tenza.ambiance
+import com.leanbitlab.ltvl.tenza.inter
+import kotlin.concurrent.thread
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,7 +68,8 @@ internal class DriftingClock(context: Context) : FrameLayout(context) {
     internal val parts = mutableListOf<TextView>()
     /** Readable from the sofa. Smaller on a phone held upright, where a wide "12:00 AM" must fit and still have room to move. */
     private val clockDp = resources.configuration.screenWidthDp.let { (it / 7f).coerceAtMost(88f) } * prefs.screensaverClockSize / 100
-    private var color = DIM
+    private val ambiance = ambiance(prefs.ambianceId)
+    private var color = if (prefs.veilleuseDecor) 0xFFD5DEE6.toInt() else DIM
     private var shown = ""
     private var vx = 60f * density
     private var vy = 45f * density
@@ -82,7 +89,9 @@ internal class DriftingClock(context: Context) : FrameLayout(context) {
         shown = text
         build(text, clockDp)
         val room = width * 0.9f
-        if (row.measuredWidth > room) build(text, clockDp * room / row.measuredWidth) // a long date in a large size
+        // A long date in a large size. More than once: the letters of Inter get wider as they get smaller.
+        var dp = clockDp
+        repeat(4) { if (row.measuredWidth > room) { dp *= room / row.measuredWidth * 0.99f; build(text, dp) } }
     }
 
     private fun build(text: String, dp: Float) {
@@ -101,7 +110,7 @@ internal class DriftingClock(context: Context) : FrameLayout(context) {
             val part = TextView(context).apply {
                 text = it
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, dp)
-                typeface = face
+                if (prefs.screensaverClockStyle == "minimal") inter(300) else typeface = face
                 textDirection = TEXT_DIRECTION_FIRST_STRONG // an Arabic date reads from the right
                 setTextColor(color)
                 setShadowLayer(15f, 0f, 0f, 0x60FFFFFF)
@@ -225,8 +234,18 @@ internal class DriftingClock(context: Context) : FrameLayout(context) {
         addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
+    /** The city of the theme, dimmed. A projector has no pixels that burn in, but the room should stay dark. */
+    private fun montrerDecor() {
+        val app = context.applicationContext as LtvApp
+        thread {
+            val city = runCatching { app.decor(ambiance) }.getOrNull() ?: return@thread
+            post { if (isAttachedToWindow) background = LayerDrawable(arrayOf(BitmapDrawable(resources, city), ColorDrawable(0x8C000000.toInt()))) }
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (prefs.veilleuseDecor) montrerDecor()
         post {
             if (!isAttachedToWindow) return@post // closed at once: the bounce would never stop
             setText(now())

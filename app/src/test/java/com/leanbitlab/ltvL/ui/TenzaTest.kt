@@ -1,0 +1,304 @@
+package com.leanbitlab.ltvl.ui
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ListView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.leanbitlab.ltvl.LtvApp
+import com.leanbitlab.ltvl.R
+import com.leanbitlab.ltvl.data.PrefsStore
+import com.leanbitlab.ltvl.tenza.AMBIANCES
+import com.leanbitlab.ltvl.tenza.IntroView
+import com.leanbitlab.ltvl.tenza.Secours
+import com.leanbitlab.ltvl.tenza.SecoursActivity
+import com.leanbitlab.ltvl.tenza.Son
+import com.leanbitlab.ltvl.tenza.inter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+
+/** What TenzaOS adds. The screens are also written to app/build/rendu, to look at without a projector. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LtvApp::class, qualifiers = "fr-w960dp-h540dp-land-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TenzaTest {
+    private val app = RuntimeEnvironment.getApplication() as LtvApp
+    private val prefs = PrefsStore(app)
+
+    private fun install(name: String, label: String, color: Int, tv: Boolean) {
+        val packages = shadowOf(app.packageManager)
+        packages.installPackage(PackageInfo().apply {
+            packageName = name
+            @Suppress("DEPRECATION")
+            versionCode = 1
+            applicationInfo = ApplicationInfo().apply { packageName = name; nonLocalizedLabel = label; flags = ApplicationInfo.FLAG_INSTALLED }
+        })
+        val main = ComponentName(name, "$name.Main")
+        packages.addOrUpdateActivity(ActivityInfo().apply { packageName = name; this.name = main.className; if (tv) banner = BANNER })
+        packages.addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(if (tv) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER)
+        })
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; inter(app, 700) }
+        if (tv) {
+            val banner = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+            Canvas(banner).run {
+                paint.shader = LinearGradient(0f, 0f, 320f, 180f, color, Color.BLACK, Shader.TileMode.CLAMP)
+                drawRoundRect(0f, 0f, 320f, 180f, 33f, 33f, paint) // drawn in software, where Android does not clip to the outline
+                paint.shader = null
+                paint.color = Color.WHITE
+                paint.textSize = 44f
+                drawText(label, 160f, 106f, paint)
+            }
+            packages.addDrawableResolution(name, BANNER, BitmapDrawable(app.resources, banner))
+        }
+        val icon = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        Canvas(icon).run {
+            paint.color = color
+            drawCircle(96f, 96f, 92f, paint)
+            paint.color = Color.WHITE
+            paint.textSize = 100f
+            drawText(label.take(1), 96f, 132f, paint)
+        }
+        packages.setApplicationIcon(name, BitmapDrawable(app.resources, icon))
+    }
+
+    private fun wait(until: () -> Boolean = { false }) {
+        for (i in 0 until 60) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40))
+            if (i > 12 && until()) return
+            Thread.sleep(25)
+        }
+    }
+
+    private fun save(view: View, name: String): Bitmap {
+        val image = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        view.rootView.draw(Canvas(image))
+        val dir = File(System.getProperty("user.dir"), "build/rendu").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return image
+    }
+
+    private fun home(): LauncherActivity {
+        listOf(Triple("Vidéos", 0xFFE53935, true), Triple("Cinéma", 0xFF5E35B1, true), Triple("Musique", 0xFF1DB954, true), Triple("Photos", 0xFF1E88E5, true),
+            Triple("Séries", 0xFFD81B60, true), Triple("Radio", 0xFFFB8C00, true), Triple("Navigateur", 0xFF039BE5, false), Triple("Fichiers", 0xFFFFB300, false),
+            Triple("Miracast", 0xFF00897B, false), Triple("Jeux", 0xFF8E24AA, false), Triple("Réglages", 0xFF546E7A, false),
+        ).forEachIndexed { i, (label, color, tv) -> install("demo.a$i", label, color.toInt(), tv) }
+        val activity = Robolectric.buildActivity(LauncherActivity::class.java).setup().get()
+        wait { app.decorPret(activity.style.ambiance) != null && activity.layout.apps.size == 11 }
+        wait()
+        return activity
+    }
+
+    private fun card(activity: LauncherActivity, at: Int): View {
+        val rows = activity.findViewById<RecyclerView>(R.id.categories)
+        val row = (0 until rows.childCount).map { rows.getChildViewHolder(rows.getChildAt(it)) }.filterIsInstance<AppsViewHolder>().first()
+        return row.binding.cards.getChildAt(at)
+    }
+
+    private fun items(activity: LauncherActivity) = activity.findViewById<ViewGroup>(R.id.drawer_items).run { (0 until childCount).map(::getChildAt) }
+    private fun label(row: View) = ((row as? TextView) ?: (row as? ViewGroup)?.getChildAt(0) as? TextView)?.text?.toString().orEmpty()
+    private fun click(activity: LauncherActivity, text: Int) = items(activity).first { label(it).startsWith(activity.getString(text)) }.performClick()
+
+    @Test
+    fun theHomeInTheFourThemes() {
+        app.introVue = true
+        val activity = home()
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        wait()
+        val pictures = AMBIANCES.map { a ->
+            prefs.ambianceId = a.id
+            activity.restyle()
+            wait { app.decorPret(a) != null }
+            wait()
+            card(activity, 1).requestFocusFromTouch()
+            wait()
+            assertEquals("%06X".format(a.actif and 0xFFFFFF), prefs.accentColor)
+            save(activity.window.decorView, "accueil_${a.id}")
+        }
+        assertEquals(4, pictures.map { it.getPixel(960, 20) }.distinct().size)
+        prefs.appsAtBottom = true
+        prefs.ambianceId = AMBIANCES[0].id
+        activity.restyle()
+        wait { app.decorPret(AMBIANCES[0]) != null }
+        wait()
+        card(activity, 2).requestFocusFromTouch()
+        wait()
+        save(activity.window.decorView, "accueil_grande_horloge")
+    }
+
+    @Test
+    fun theAtelierChangesTheTheme() {
+        app.introVue = true
+        val activity = home()
+        activity.toggleDrawer()
+        wait()
+        save(activity.window.decorView, "atelier")
+        click(activity, R.string.appearance)
+        wait()
+        save(activity.window.decorView, "atelier_apparence")
+        click(activity, R.string.tenza_ambiance)
+        assertTrue(items(activity).map(::label).containsAll(AMBIANCES.map { it.nom }))
+        items(activity).first { label(it) == "Nuit émeraude" }.performClick()
+        assertEquals("nuit_emeraude", prefs.ambianceId)
+        assertEquals("nuit_emeraude", activity.style.ambiance.id)
+    }
+
+    private fun key(activity: LauncherActivity, code: Int) {
+        shadowOf(activity).setCurrentFocus(activity.window.decorView.findFocus()) // Robolectric does not follow the focus itself
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+    }
+
+    @Test
+    fun everyActionHasItsSound() {
+        app.introVue = true
+        val activity = home()
+        val pool = shadowOf(app.sons.pool!!)
+        fun heard(son: Son, act: () -> Unit) {
+            pool.clearPlayed()
+            act()
+            assertEquals("$son", Son.entries.filter { pool.wasResourcePlayed(it.res) }, listOf(son))
+        }
+        fun silent(act: () -> Unit) {
+            pool.clearPlayed()
+            act()
+            assertEquals(emptyList<Son>(), Son.entries.filter { pool.wasResourcePlayed(it.res) })
+        }
+        card(activity, 0).requestFocusFromTouch()
+        wait()
+        silent { key(activity, KeyEvent.KEYCODE_DPAD_RIGHT) } // not decoded yet
+        Son.entries.forEach { pool.notifyResourceLoaded(it.res, true) }
+        shadowOf(Looper.getMainLooper()).idle()
+        card(activity, 0).requestFocusFromTouch()
+        wait()
+        heard(Son.SURVOL) { key(activity, KeyEvent.KEYCODE_DPAD_RIGHT) }
+        assertTrue(card(activity, 1).isFocused)
+        card(activity, 0).requestFocusFromTouch()
+        wait()
+        heard(Son.BUTEE) { key(activity, KeyEvent.KEYCODE_DPAD_LEFT) }
+        assertTrue(card(activity, 0).isFocused)
+        heard(Son.LANCEMENT) { key(activity, KeyEvent.KEYCODE_DPAD_CENTER) }
+        heard(Son.OUVERTURE) { key(activity, KeyEvent.KEYCODE_MENU) }
+        heard(Son.VALIDATION) { key(activity, KeyEvent.KEYCODE_DPAD_CENTER) } // a page of the Atelier
+        @Suppress("DEPRECATION")
+        heard(Son.RETOUR) { activity.onBackPressed() }
+        @Suppress("DEPRECATION")
+        heard(Son.FERMETURE) { activity.onBackPressed() }
+        prefs.keyClick = false
+        card(activity, 0).requestFocusFromTouch()
+        wait()
+        silent { key(activity, KeyEvent.KEYCODE_DPAD_RIGHT) }
+        prefs.keyClick = true
+        prefs.sons = "off"
+        silent { key(activity, KeyEvent.KEYCODE_DPAD_RIGHT); key(activity, KeyEvent.KEYCODE_MENU) }
+        prefs.sons = "normal"
+        click(activity, R.string.appearance)
+        click(activity, R.string.tenza_sounds)
+        wait()
+        save(activity.window.decorView, "atelier_sons")
+        assertTrue(items(activity).map(::label).any { it.startsWith(activity.getString(R.string.tenza_sound_start)) })
+        assertFalse(card(activity, 0).isSoundEffectsEnabled) // no Android click on top of ours
+    }
+
+    @Test
+    fun aNewVersionIsOfferedOnTheHome() {
+        app.introVue = true
+        val activity = home()
+        activity.announce(com.leanbitlab.ltvl.system.Release("9.0.0", "https://localhost/none.apk"))
+        wait()
+        save(activity.window.decorView, "mise_a_jour")
+        click(activity, R.string.update_later)
+        assertEquals("9.0.0", prefs.updateLater)
+        activity.announce(com.leanbitlab.ltvl.system.Release("9.0.0", "https://localhost/none.apk"))
+        click(activity, R.string.update_now) // not allowed to install yet: opens the permission screen
+        assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
+        assertTrue(items(activity).any { label(it) == activity.getString(R.string.allow_installs) })
+    }
+
+    @Test
+    fun theLogoShowsOnceAndLeaves() {
+        val activity = Robolectric.buildActivity(LauncherActivity::class.java).create().get()
+        val root = activity.findViewById<ViewGroup>(R.id.root)
+        fun intro() = (0 until root.childCount).map(root::getChildAt).filterIsInstance<IntroView>().singleOrNull()
+        val view = intro()!!
+        IntroView(activity, AMBIANCES[0]).run { // one that nothing animates
+            layout(0, 0, 1920, 1080)
+            temps = 0.7f
+            save(this, "logo")
+        }
+        assertEquals(root, view.parent)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(null, intro())
+        val again = Robolectric.buildActivity(LauncherActivity::class.java).setup().get().findViewById<ViewGroup>(R.id.root)
+        assertFalse((0 until again.childCount).any { again.getChildAt(it) is IntroView })
+    }
+
+    @Test
+    fun theVeilleuseShowsTheCityBehindTheClock() {
+        val screen = Robolectric.buildActivity(OledScreensaverActivity::class.java).setup().get()
+        val clock = screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        wait { clock.background is android.graphics.drawable.LayerDrawable }
+        assertTrue(clock.background is android.graphics.drawable.LayerDrawable)
+        assertNotEquals(Color.BLACK, save(clock, "veilleuse").getPixel(960, 20))
+    }
+
+    @Test
+    fun twoCrashesInARowOpenTheSafeMode() {
+        Secours.noter(app)
+        assertFalse(Secours.actif(app))
+        Secours.noter(app)
+        val controller = Robolectric.buildActivity(LauncherActivity::class.java).create()
+        assertTrue(controller.get().isFinishing)
+        assertEquals(SecoursActivity::class.java.name, shadowOf(controller.get()).nextStartedActivity.component!!.className)
+        controller.destroy() // must not crash either
+        install("demo.x", "Vidéos", Color.RED, true)
+        val safe = Robolectric.buildActivity(SecoursActivity::class.java).setup().get()
+        wait()
+        save(safe.window.decorView, "secours")
+        fun find(v: View): ListView? = v as? ListView ?: (v as? ViewGroup)?.run { (0 until childCount).firstNotNullOfOrNull { find(getChildAt(it)) } }
+        val list = find(safe.window.decorView)!!
+        assertEquals("Vidéos", list.adapter.getItem(3))
+        list.performItemClick(list.getChildAt(0), 0, 0)
+        assertFalse(Secours.actif(app))
+        assertEquals(LauncherActivity::class.java.name, shadowOf(safe).nextStartedActivity.component!!.className)
+    }
+
+    @Test
+    fun aMinuteWithoutACrashClearsTheCount() {
+        Secours.noter(app)
+        Robolectric.buildActivity(LauncherActivity::class.java).create()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        Secours.noter(app)
+        assertFalse(Secours.actif(app))
+    }
+}
+
+private const val BANNER = 77

@@ -9,8 +9,12 @@ import com.leanbitlab.ltvl.data.canReadWatchNext
 import com.leanbitlab.ltvl.data.WatchProgram
 import android.animation.ValueAnimator
 import android.media.tv.TvContract
+import android.graphics.Rect
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.database.ContentObserver
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -32,12 +36,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.KeyEvent
-import android.view.SoundEffectConstants
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.window.OnBackInvokedDispatcher
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.os.ConfigurationCompat
@@ -71,6 +76,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.leanbitlab.ltvl.system.launchIntent
+import com.leanbitlab.ltvl.system.Release
+import com.leanbitlab.ltvl.system.isNewer
+import com.leanbitlab.ltvl.system.latestRelease
+import com.leanbitlab.ltvl.tenza.IntroView
+import com.leanbitlab.ltvl.tenza.Secours
+import com.leanbitlab.ltvl.tenza.SecoursActivity
+import com.leanbitlab.ltvl.tenza.Son
+import com.leanbitlab.ltvl.tenza.TraficView
+import com.leanbitlab.ltvl.tenza.ambiance
+import com.leanbitlab.ltvl.tenza.inter
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -83,6 +98,7 @@ private const val AMBIENT_CHECK_MS = 1500L
 class LauncherActivity : Activity(), HomeHost {
     private val app by lazy { application as LtvApp }
     private lateinit var views: ActivityLauncherBinding
+    private val trafic by lazy { TraficView(this).apply { visibility = View.GONE } }
     private val categories by lazy { CategoryAdapter(this) }
     private val homeLayout by lazy { HomeLayoutManager(this, categories::firstRowBelowClock) }
     private var drawer: SettingsDrawer? = null
@@ -139,8 +155,24 @@ class LauncherActivity : Activity(), HomeHost {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Secours.actif(this)) { // it crashed at its last starts
+            startActivity(Intent(this, SecoursActivity::class.java))
+            finish()
+            return
+        }
+        Secours.surveiller(this)
         views = ActivityLauncherBinding.inflate(layoutInflater)
         setContentView(views.root)
+        views.clock.inter(600)
+        val screen = resources.displayMetrics.heightPixels
+        views.root.addView(trafic, 1, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (screen * TraficView.PART).toInt())
+            .apply { topMargin = (screen * TraficView.HAUT).toInt() })
+        if (!app.introVue && app.prefs.intro) IntroView(this, ambiance(app.prefs.ambianceId)).let {
+            views.root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            it.jouer()
+            app.sons.jouer(Son.DEMARRAGE)
+        }
+        app.introVue = true
         // The picker can outlive this process.
         savedInstanceState?.getString("pictureTarget")?.let { pictureTarget = it }
         bannerFor = savedInstanceState?.getString("bannerFor")
@@ -229,6 +261,7 @@ class LauncherActivity : Activity(), HomeHost {
         resetIdle()
         resumed = true
         showNotice()
+        lookForUpdate()
     }
 
     override fun onPause() {
@@ -271,7 +304,10 @@ class LauncherActivity : Activity(), HomeHost {
     /** A card has had focus, so a focused status chip is the user's choice and not the initial state. */
     private var cardsFocused = false
 
-    override fun onUserInteraction() = resetIdle()
+    override fun onUserInteraction() {
+        resetIdle()
+        trafic.reveiller()
+    }
 
     private fun resetIdle() {
         handler.removeCallbacks(idle)
@@ -415,6 +451,7 @@ class LauncherActivity : Activity(), HomeHost {
         // No intent: the app was disabled or removed since the last sync, so say so instead of doing nothing.
         if (intent == null) { failed(); return }
         if (!tryStart(intent)) return
+        this@LauncherActivity.app.sons.jouer(Son.LANCEMENT)
         rememberCard()
         val now = System.currentTimeMillis()
         edit { data -> data.updateApp(app.packageName) { it.copy(lastLaunched = now) } }
@@ -435,7 +472,7 @@ class LauncherActivity : Activity(), HomeHost {
     override fun open(program: WatchProgram) {
         val intent = watchIntent(program.intentUri)
         rememberCard()
-        if (intent == null || !startQuietly(intent)) openApp(program.packageName)
+        if (intent == null || !startQuietly(intent)) openApp(program.packageName) else app.sons.jouer(Son.LANCEMENT)
     }
 
     private fun openApp(packageName: String) {
@@ -549,6 +586,7 @@ class LauncherActivity : Activity(), HomeHost {
     }
 
     private fun failed(): Boolean {
+        app.sons.jouer(Son.ERREUR)
         Toast.makeText(this, R.string.cannot_open, Toast.LENGTH_SHORT).show()
         return false
     }
@@ -574,11 +612,17 @@ class LauncherActivity : Activity(), HomeHost {
             }
             if (step != null) {
                 // A held key repeats faster than the layout is saved: without the check the card runs on after the key is let go.
-                if (down && step != 0 && (event.repeatCount == 0 || moveJob?.isActive != true)) moveJob = editJob { it.moveApp(categoryId, packageName, step, app.apps.disabled) }
+                if (down && step != 0 && (event.repeatCount == 0 || moveJob?.isActive != true)) {
+                    moveJob = editJob { it.moveApp(categoryId, packageName, step, app.apps.disabled) }
+                    app.sons.jouer(Son.SURVOL)
+                }
                 return true
             }
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                if (!down) moving = null
+                if (!down) {
+                    moving = null
+                    app.sons.jouer(Son.VALIDATION)
+                }
                 return true
             }
         }
@@ -591,7 +635,6 @@ class LauncherActivity : Activity(), HomeHost {
                     return true
                 }
                 open && code == endKey && currentFocus !is GradientSlider && currentFocus !is EditText -> {
-                    if (app.prefs.keyClick) window.decorView.playSoundEffect(SoundEffectConstants.CLICK)
                     closeDrawer()
                     return true
                 }
@@ -603,15 +646,46 @@ class LauncherActivity : Activity(), HomeHost {
             return true
         }
         val before = currentFocus
+        val sounds = app.sons.demandes
         val handled = super.dispatchKeyEvent(event)
-        // An arrow nobody handled moves focus the system's way, which plays its own sound.
-        if (down && arrow && handled && app.prefs.keyClick) window.decorView.playSoundEffect(SoundEffectConstants.CLICK)
+        if (down && arrow && handled && app.sons.demandes == sounds) app.sons.jouer(Son.SURVOL)
+        // A press that opened something has made its own sound. A long press opened its menu when the key went down.
+        val press = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+        if (press && !down && handled && app.sons.demandes == sounds &&
+            event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()) app.sons.jouer(Son.VALIDATION)
         // A hidden bar cannot be reached by focus search: Up at the top brings it back.
         if (down && !handled && code == KeyEvent.KEYCODE_DPAD_UP && !open && views.statusBar.visibility == View.GONE && inFirstCardRow(before)) {
             revealStatusBar()
+            app.sons.jouer(Son.SURVOL)
             return true // or the system searches on from the chip
         }
+        if (down && arrow && !handled && before != null && before === currentFocus) {
+            if (moveFocus(before, code)) {
+                app.sons.jouer(Son.SURVOL)
+                return true
+            }
+            app.sons.butee(event.repeatCount)
+        }
         return handled
+    }
+
+    /** What the system does with an arrow nobody handled, without its own click. False at an edge. */
+    private fun moveFocus(from: View, code: Int): Boolean {
+        val direction = when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+            else -> View.FOCUS_RIGHT
+        }
+        val next = from.focusSearch(direction) ?: return false
+        if (next === from) return false
+        val area = Rect()
+        from.getFocusedRect(area)
+        (window.decorView as ViewGroup).run {
+            offsetDescendantRectToMyCoords(from, area)
+            offsetRectIntoDescendantCoords(next, area)
+        }
+        return next.requestFocus(direction, area)
     }
 
     /** How far Up and Down move an app: one row of a grid. 0 in a single row, where they do nothing. */
@@ -632,8 +706,11 @@ class LauncherActivity : Activity(), HomeHost {
     /** On the home screen Back only leaves move mode or the drawer. */
     private fun handleBack() {
         when {
-            moving != null -> moving = null
-            drawer?.isOpen == true && drawer?.back() == true -> Unit
+            moving != null -> {
+                moving = null
+                app.sons.jouer(Son.RETOUR)
+            }
+            drawer?.isOpen == true && drawer?.back() == true -> app.sons.jouer(Son.RETOUR)
             drawer?.isOpen == true -> closeDrawer()
             app.prefs.backAction == "CLOCK" -> startActivity(Intent(this, OledScreensaverActivity::class.java))
             app.prefs.backAction == "SCREENSAVER" -> startAmbient()
@@ -678,6 +755,7 @@ class LauncherActivity : Activity(), HomeHost {
         views.categories.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         current.open()
         if (!opening) return
+        app.sons.jouer(Son.OUVERTURE)
         val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         current.root.run {
             translationX = (if (rtl) 38 else -38) * resources.displayMetrics.density
@@ -702,6 +780,7 @@ class LauncherActivity : Activity(), HomeHost {
     fun closeDrawer() {
         views.dim.visibility = View.GONE
         if (drawer?.isOpen != true) return
+        app.sons.jouer(Son.FERMETURE)
         drawer?.applyAccent()
         drawer?.root?.visibility = View.GONE
         views.categories.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -759,14 +838,24 @@ class LauncherActivity : Activity(), HomeHost {
 
     private fun loadWallpaper() {
         val backdrop = BACKDROPS.find { it.id == app.prefs.gradientId } ?: BACKDROPS.first()
-        val gradient = backdrop.drawable(resources.displayMetrics)
         val timeBased = app.prefs.timeBasedWallpaper
+        val scene = style.ambiance.takeIf { backdrop.id == VILLE }
+        val ready = scene?.let(app::decorPret)
+        fun city(image: Bitmap) = BitmapDrawable(resources, image)
+        var gradient: Drawable = when {
+            ready != null -> city(ready)
+            scene != null -> GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(scene.zenith, scene.horizon))
+            else -> backdrop.drawable(resources.displayMetrics)
+        }
+        trafic.visibility = if (scene != null && app.prefs.decorAnime && !app.wallpaper.exists(timeBased)) View.VISIBLE else View.GONE
+        trafic.ambiance = style.ambiance
         // With a picture, whatever is on the screen stays until it is loaded: no flash of the gradient at the start.
         if (!app.wallpaper.exists(timeBased)) views.root.background = gradient
         wallpaperShown = app.wallpaper.name(timeBased)
         wallpaperJob?.cancel() // an older, slower load must not replace this one
         wallpaperJob = scope.launch {
             val bitmap = withContext(app.iconDispatcher) { app.wallpaper.load(timeBased) }
+            if (bitmap == null && scene != null && ready == null) gradient = city(withContext(app.iconDispatcher) { app.decor(scene) })
             views.wallpaper.setImageBitmap(bitmap)
             // A picture covers the whole screen: do not paint the gradient under it on every frame.
             views.root.background = if (bitmap == null || bitmap.hasAlpha()) gradient else null
@@ -925,6 +1014,29 @@ class LauncherActivity : Activity(), HomeHost {
         return true
     }
 
+    private var updateJob: Job? = null
+
+    /** Twice a day at most. The notice waits for a quiet home screen: never over the drawer, a moved app or another app. */
+    private fun lookForUpdate() {
+        val now = System.currentTimeMillis()
+        if (updateJob?.isActive == true || now - app.prefs.updateChecked in 0 until UPDATE_EVERY_MS) return
+        updateJob = scope.launch {
+            val release = withContext(app.netDispatcher) { latestRelease() } ?: return@launch // offline: asked again at the next return
+            app.prefs.updateChecked = now
+            val current = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            if (!isNewer(release.version, current) || release.version == app.prefs.updateLater) return@launch
+            if (!resumed || drawer?.isOpen == true || moving != null) { app.prefs.updateChecked = 0; return@launch }
+            announce(release)
+        }
+    }
+
+    internal fun announce(release: Release) = menu(this, getString(R.string.update_title),
+        listOf(getString(R.string.update_now) to {
+            if (drawer?.isOpen != true) openDrawer()
+            drawer?.updateNow(release)
+        }, getString(R.string.update_later) to { app.prefs.updateLater = release.version }),
+        getString(R.string.update_available, release.version) + "\n" + getString(R.string.update_keeps))
+
     /** Once per update, and never on a fresh install. The build is recorded at once, so it shows only once. */
     private fun showWhatsNewIfDue() {
         val build = currentBuild()
@@ -976,6 +1088,7 @@ class LauncherActivity : Activity(), HomeHost {
     }
 }
 
+private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
 const val REQUEST_RESTORE = 1
 const val REQUEST_WATCH = 2
 private const val FLUTTER_ID = "com.leanbitlab.ltvL"

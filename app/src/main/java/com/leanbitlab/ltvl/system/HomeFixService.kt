@@ -1,6 +1,6 @@
 // Class names kept from the Flutter app (the application id is new, so they could be renamed).
 
-package com.leanbitlab.ltvL
+package com.leanbitlab.ltvl.system
 
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver

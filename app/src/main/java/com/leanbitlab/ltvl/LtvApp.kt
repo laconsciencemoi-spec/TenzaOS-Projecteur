@@ -2,6 +2,7 @@ package com.leanbitlab.ltvl
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.graphics.Bitmap
 import com.leanbitlab.ltvl.data.LtvDbHelper
 import com.leanbitlab.ltvl.data.PrefsStore
 import com.leanbitlab.ltvl.media.PosterLoader
@@ -10,15 +11,40 @@ import com.leanbitlab.ltvl.media.IconDiskCache
 import com.leanbitlab.ltvl.media.IconLoader
 import com.leanbitlab.ltvl.media.WallpaperLoader
 import com.leanbitlab.ltvl.system.AppRepository
+import com.leanbitlab.ltvl.tenza.Ambiance
+import com.leanbitlab.ltvl.tenza.Decor
+import com.leanbitlab.ltvl.tenza.Secours
+import com.leanbitlab.ltvl.tenza.Sons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 class LtvApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Secours.installer(this)
+    }
+
+    /** The logo shows once per process, not at every return to the home screen. */
+    var introVue = false
+
+    @Volatile private var decor: Pair<String, Bitmap>? = null
+
+    private fun decorKey(a: Ambiance) = resources.displayMetrics.run { "${a.id}:${widthPixels}x$heightPixels" }
+
+    /** The city if it is in memory. Cheap. */
+    fun decorPret(a: Ambiance): Bitmap? = decor?.takeIf { it.first == decorKey(a) }?.second
+
+    /** The city of a theme. Draws it the first time: not on the main thread. */
+    @Synchronized
+    fun decor(a: Ambiance): Bitmap = decorPret(a) ?: resources.displayMetrics.run { Decor.dessiner(a, widthPixels, heightPixels) }
+        .also { decor = decorKey(a) to it }
+
     val db by lazy { LtvDbHelper(this) }
     /** Set by a restore. Lives here to survive the recreate that follows; if the process dies, the picture just stays. */
     var askBackdrop = false
 
     val prefs by lazy { PrefsStore(this) }
+    val sons by lazy { Sons(this, prefs) }
     val apps by lazy { AppRepository(this, db) { icons.remove(it); iconLoader.forget(it) } }
     val icons by lazy { IconDiskCache(cacheDir) }
     val bitmaps by lazy { BitmapMemoryCache() }
@@ -41,7 +67,7 @@ class LtvApp : Application() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) evictBitmaps()
         // Kept (about 4 MB) while merely hidden, so the home screen returns with its picture; dropped when memory runs short.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) wallpaper.release()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) { wallpaper.release(); decor = null }
     }
 
     /** Also for the screensaver to call when it starts. */

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import com.leanbitlab.ltvl.R
+import com.leanbitlab.ltvl.tenza.nomCategorie
 import com.leanbitlab.ltvl.data.AppEntry
 import com.leanbitlab.ltvl.data.Category
 import com.leanbitlab.ltvl.data.CategoryKind
@@ -35,7 +36,7 @@ fun showAppActions(activity: LauncherActivity, app: AppEntry, category: Category
                 .filter { it.kind != CategoryKind.LAST_USED }
                 .map { target ->
                     val mark = if (activity.layout.contains(target.id, name)) "✓ " else ""
-                    (mark + target.name) to { activity.edit { it.toggleMember(target.id, name) } }
+                    (mark + nomCategorie(activity, target.name)) to { activity.edit { it.toggleMember(target.id, name) } }
                 })
         }
     }

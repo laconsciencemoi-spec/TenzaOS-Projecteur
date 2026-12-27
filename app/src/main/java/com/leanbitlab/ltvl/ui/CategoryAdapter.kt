@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.Space
+import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -16,6 +17,9 @@ import com.leanbitlab.ltvl.data.HomeRow
 import com.leanbitlab.ltvl.data.LayoutMode
 import com.leanbitlab.ltvl.databinding.RowCategoryBinding
 import com.leanbitlab.ltvl.databinding.RowClockBinding
+
+import com.leanbitlab.ltvl.tenza.inter
+import com.leanbitlab.ltvl.tenza.nomCategorie
 
 private const val VIEW_APPS = 0
 private const val VIEW_GAP = 1
@@ -97,6 +101,9 @@ class CategoryAdapter(private val host: HomeHost) : RecyclerView.Adapter<Recycle
             is HomeRow.Apps -> bind(holder as AppsViewHolder, row, density)
             HomeRow.Clock -> with((holder as ClockViewHolder).binding) {
                 val (time, date) = host.clock
+                bigTime.inter(300)
+                bigDate.inter(500)
+                bigDate.setTextColor(host.style.ambiance.dispo)
                 bigTime.text = time
                 bigTime.visibility = if (time.isEmpty()) View.GONE else View.VISIBLE
                 bigDate.text = date
@@ -105,6 +112,7 @@ class CategoryAdapter(private val host: HomeHost) : RecyclerView.Adapter<Recycle
             is HomeRow.Watch -> {
                 holder as WatchViewHolder
                 holder.binding.title.setText(R.string.continue_watching)
+                enseigne(holder.binding.title)
                 holder.binding.title.visibility = if (host.style.showTitles) View.VISIBLE else View.GONE
                 val height = (host.watchCardHeight * density).toInt()
                 holder.adapter.submit(row.programs, height * 16 / 9, height)
@@ -114,9 +122,18 @@ class CategoryAdapter(private val host: HomeHost) : RecyclerView.Adapter<Recycle
 
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) = dropPictures(holder.itemView)
 
+    /** The name of a row, as on the signs of the Arcade: wide luminous capitals. */
+    private fun enseigne(title: TextView) {
+        title.isAllCaps = true
+        title.letterSpacing = 0.16f
+        title.inter(700)
+        title.setTextColor(host.style.ambiance.dispo)
+    }
+
     private fun bind(holder: AppsViewHolder, row: HomeRow.Apps, density: Float) {
         val category = row.category
-        holder.binding.title.text = if (host.style.showCount) "${category.name} (${row.apps.size})" else category.name
+        holder.binding.title.text = nomCategorie(holder.itemView.context, category.name).let { if (host.style.showCount) "$it (${row.apps.size})" else it }
+        enseigne(holder.binding.title)
         holder.binding.title.visibility = if (host.style.showTitles) View.VISIBLE else View.GONE
         val grid = category.layoutMode == LayoutMode.GRID
         val columns = category.gridColumns

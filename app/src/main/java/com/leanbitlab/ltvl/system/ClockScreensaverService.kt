@@ -1,4 +1,4 @@
-package com.leanbitlab.ltvL // class name kept from the Flutter app
+package com.leanbitlab.ltvl.system
 
 import android.service.dreams.DreamService
 import com.leanbitlab.ltvl.LtvApp

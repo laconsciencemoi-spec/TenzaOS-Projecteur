@@ -33,6 +33,7 @@ import com.leanbitlab.ltvl.data.Category
 import com.leanbitlab.ltvl.data.LayoutMode
 import com.leanbitlab.ltvl.databinding.ItemCardBinding
 import com.leanbitlab.ltvl.media.CardImage
+import com.leanbitlab.ltvl.tenza.Crochets
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -119,7 +120,7 @@ class AppCardAdapter(private val host: HomeHost) : RecyclerView.Adapter<CardView
         val view = b.image
         // Many plain icons are dark discs, which vanish on the dark card. Until the picture is here, go by the kind of app.
         val isBanner = image?.isBanner ?: !app.isSideloaded
-        (b.frame.background as GradientDrawable).color = cardColor(if (isBanner) CARD_COLOR else ICON_CARD_COLOR)
+        (b.frame.background as GradientDrawable).color = cardColor(host.style.ambiance.run { if (isBanner) verre else verreClair })
         val padding = if (image?.isBanner == false) height / 8 else 0
         view.setPadding(padding, padding, padding, padding)
         view.scaleType = if (image?.isBanner == true) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
@@ -127,26 +128,23 @@ class AppCardAdapter(private val host: HomeHost) : RecyclerView.Adapter<CardView
     }
 }
 
-private const val CARD_COLOR = 0xCC1E1E1E.toInt()
-private const val ICON_CARD_COLOR = 0xCC505358.toInt()
-
 /** Solid when focused: the card's own shadow, which is empty in the middle, would show through as a lighter box. */
 private fun cardColor(color: Int) =
     ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(color or Color.BLACK, color))
 
-/** The focused look of settings rows and status bar buttons: filled with the accent colour, with a white border. */
+/** The focused look of settings rows and status bar buttons: filled with the accent colour, with a luminous border. */
 internal fun focusedBox(accent: Int, density: Float, cornerDp: Int = 8) = GradientDrawable().apply {
     cornerRadius = cornerDp * density
     // A darkened accent: at half strength a light one (white is the default) is too bright for the white and grey text on it.
     fun dark(by: Int) = Color.rgb(Color.red(accent) / by, Color.green(accent) / by, Color.blue(accent) / by)
     setColor(dark(if (ColorUtils.calculateLuminance(dark(2)) > 0.1) 3 else 2))
-    setStroke((2 * density).roundToInt(), Color.WHITE)
+    setStroke((2 * density).roundToInt(), accent)
 }
 
 internal fun decorate(b: ItemCardBinding, style: CardStyle) {
     val density = b.root.resources.displayMetrics.density
     val corner = style.cornerDp * density
-    b.frame.background = GradientDrawable().apply { cornerRadius = corner; color = cardColor(CARD_COLOR) }
+    b.frame.background = GradientDrawable().apply { cornerRadius = corner; color = cardColor(style.ambiance.verre) }
     // Only the picture is cut to the round shape: the outline is outside it.
     b.image.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) =
@@ -164,12 +162,13 @@ internal fun decorate(b: ItemCardBinding, style: CardStyle) {
     val room = -(b.ring.layoutParams as ViewGroup.MarginLayoutParams).topMargin
     val inset = (room - gap - width).coerceAtLeast(0)
     b.ring.background = StateListDrawable().apply {
-        if (!style.hideRing) addState(intArrayOf(android.R.attr.state_focused), InsetDrawable(line, inset))
+        if (!style.hideRing) addState(intArrayOf(android.R.attr.state_focused),
+            if (style.crochets) Crochets(style.accent, style.ambiance.dispo, corner, room.toFloat(), density) else InsetDrawable(line, inset))
         // A hairline on the picture, as on the status bar buttons: a black banner has no visible shape on a black background.
         val hair = density.toInt().coerceAtLeast(1)
         addState(intArrayOf(), InsetDrawable(GradientDrawable().apply {
             cornerRadius = (corner - hair / 2f).coerceAtLeast(0f)
-            setStroke(hair, 0x33FFFFFF)
+            setStroke(hair, style.ambiance.filet)
         }, room))
     }
 }
@@ -203,7 +202,10 @@ internal fun stepFocus(card: View, keyCode: Int, event: android.view.KeyEvent): 
         else -> return false
     }
     if (target !in 0 until count) {
-        if (horizontal && event.action == android.view.KeyEvent.ACTION_DOWN) nudge(card, keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (horizontal && event.action == android.view.KeyEvent.ACTION_DOWN) {
+            nudge(card, keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            (card.context.applicationContext as? com.leanbitlab.ltvl.LtvApp)?.sons?.butee(event.repeatCount)
+        }
         return horizontal // the first and last card keep focus; vertical leaves the list
     }
     if (event.action == android.view.KeyEvent.ACTION_DOWN) {

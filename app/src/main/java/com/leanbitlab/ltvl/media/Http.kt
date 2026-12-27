@@ -18,7 +18,7 @@ internal fun openHttp(address: String, allowHttp: Boolean = false, until: Long =
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
         conn.instanceFollowRedirects = false
-        conn.setRequestProperty("User-Agent", "L2TvLauncher")
+        conn.setRequestProperty("User-Agent", "TenzaOS-Projecteur")
         val code = conn.responseCode
         if (code in 300..399) {
             val next = conn.getHeaderField("Location")

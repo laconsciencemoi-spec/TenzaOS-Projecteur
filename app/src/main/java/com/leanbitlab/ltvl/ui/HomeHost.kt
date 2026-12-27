@@ -8,10 +8,13 @@ import com.leanbitlab.ltvl.data.PrefsStore
 import com.leanbitlab.ltvl.data.WatchProgram
 import com.leanbitlab.ltvl.media.CardImage
 import com.leanbitlab.ltvl.media.IconLoader
+import com.leanbitlab.ltvl.tenza.Ambiance
+import com.leanbitlab.ltvl.tenza.ambiance
 import kotlinx.coroutines.CoroutineScope
 
 /** Corner radius per theme name stored by the Flutter app. */
 val THEMES = linkedMapOf(
+    "tenza" to 14,
     "modern" to 8, "premium" to 16, "glow" to 12, "squircle" to 24, "classic" to 0, "capsule" to 48,
 )
 
@@ -19,7 +22,7 @@ val THEMES = linkedMapOf(
 private val FOCUS_SCALE = mapOf("premium" to 1.15f, "classic" to 1f, "glow" to 1.12f, "squircle" to 1.12f)
 
 /** The shadow behind a focused card in dp (other themes: 16). */
-private val FOCUS_SHADOW = mapOf("classic" to 8, "premium" to 24, "glow" to 24)
+private val FOCUS_SHADOW = mapOf("classic" to 8, "premium" to 24, "glow" to 24, "tenza" to 20)
 
 /** The outline of a focused card in dp. The gap keeps it apart from the picture, which may have the same colour. */
 data class Ring(val width: Int, val gap: Int, val color: Int)
@@ -32,7 +35,7 @@ private fun ringOf(theme: String, accent: Int) = when (theme) {
 
 data class CardStyle(val accent: Int, val cornerDp: Int, val focusScale: Float, val showNames: Boolean, val showTitles: Boolean,
     val showCount: Boolean, val pulse: Boolean, val animateFocus: Boolean, val hideRing: Boolean, val iconAlpha: Float = 1f,
-    val shadowDp: Int, val shadowColor: Int, val ring: Ring) {
+    val shadowDp: Int, val shadowColor: Int, val ring: Ring, val ambiance: Ambiance, val crochets: Boolean) {
     /** Status bar boxes follow the cards. They are half as high, so more than 12 would turn them into circles. */
     val boxCornerDp get() = cornerDp.coerceAtMost(12)
 }
@@ -49,8 +52,10 @@ fun cardStyle(prefs: PrefsStore) = CardStyle(
     hideRing = prefs.hideHighlightOutline,
     iconAlpha = prefs.iconOpacity / 100f,
     shadowDp = FOCUS_SHADOW[prefs.theme] ?: 16,
-    shadowColor = if (prefs.theme == "glow") accentOf(prefs) else Color.BLACK,
+    shadowColor = if (prefs.theme == "glow" || prefs.theme == "tenza") accentOf(prefs) else Color.BLACK,
     ring = ringOf(prefs.theme, accentOf(prefs)),
+    ambiance = ambiance(prefs.ambianceId),
+    crochets = prefs.theme == "tenza",
 )
 
 private fun accentOf(prefs: PrefsStore) = runCatching { Color.parseColor("#" + prefs.accentColor) }.getOrDefault(Color.WHITE)

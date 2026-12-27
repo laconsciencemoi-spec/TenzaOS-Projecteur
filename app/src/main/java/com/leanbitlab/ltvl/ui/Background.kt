@@ -21,8 +21,12 @@ class Backdrop(val name: String, val id: String, val angle: Int?, vararg val col
     }
 }
 
+/** The id of the city of TenzaOS, which is drawn by [com.leanbitlab.ltvl.tenza.Decor]. Its colours here only show until that is ready. */
+const val VILLE = "tenza-ville"
+
 /** The first one is the default. */
 val BACKDROPS = listOf(
+    Backdrop("Ville Tenza", VILLE, 90, 0xFF040B19, 0xFF0B2B4D),
     Backdrop("Pitch Black", "00000000-0000-0000-0000-000000000000", 0, 0xFF000000, 0xFF000000),
     Backdrop("Burning Spring", "57801094-a300-4626-8512-ec366d7d9c59", null, 0xFF71DDA6, 0xFF70B2BC),
     Backdrop("Great Whale", "8bbdc190-ff6c-496e-8033-3c217e78da36", 321, 0xFF6991C7, 0xFFA3BDED),

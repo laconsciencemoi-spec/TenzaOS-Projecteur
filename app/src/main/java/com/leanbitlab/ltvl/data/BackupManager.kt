@@ -69,10 +69,16 @@ private val BOOLEANS = setOf(
     "show_weather_warnings",
     "show_wifi_widget_in_status_bar",
     "start_on_boot",
+    "tenza_decor_anime",
+    "tenza_intro",
+    "tenza_son_demarrage",
+    "tenza_veilleuse_decor",
     "time_based_wallpaper_enabled",
 )
 
 private val STRINGS = setOf(
+    "tenza_ambiance",
+    "tenza_sons",
     "accent_color",
     "app_banner_shape",
     "app_language",

@@ -1,18 +1,47 @@
 package com.leanbitlab.ltvl.data
 
 import android.content.Context
+import com.leanbitlab.ltvl.tenza.ambiance
 
 /** Keys match the Flutter app (without its "flutter." prefix), and so do most defaults: not the look (theme, background). */
 class PrefsStore(context: Context) {
     private val prefs = context.getSharedPreferences("ltv_prefs", Context.MODE_PRIVATE)
 
     var theme: String
-        get() = (prefs.getString("app_banner_shape", null) ?: "squircle").let { if (it == "minimal") "modern" else it } // too close to have both
+        get() = (prefs.getString("app_banner_shape", null) ?: "tenza").let { if (it == "minimal") "modern" else it } // too close to have both
         set(value) = prefs.edit().putString("app_banner_shape", value).apply()
 
     var accentColor: String
-        get() = prefs.getString("accent_color", null) ?: "FFFFFF"
+        get() = prefs.getString("accent_color", null) ?: "%06X".format(ambiance(ambianceId).actif and 0xFFFFFF)
         set(value) = prefs.edit().putString("accent_color", value).apply()
+
+    /** The TenzaOS theme. Choosing one also goes back to its own accent colour. */
+    var ambianceId: String
+        get() = ambiance(prefs.getString("tenza_ambiance", null)).id
+        set(value) = prefs.edit().putString("tenza_ambiance", value).remove("accent_color").apply()
+
+    /** Lights that travel on the roads of the city. */
+    var decorAnime: Boolean
+        get() = prefs.getBoolean("tenza_decor_anime", true)
+        set(value) = prefs.edit().putBoolean("tenza_decor_anime", value).apply()
+
+    var intro: Boolean
+        get() = prefs.getBoolean("tenza_intro", true)
+        set(value) = prefs.edit().putBoolean("tenza_intro", value).apply()
+
+    /** Loudness of the interface sounds: off, doux, normal or fort. */
+    var sons: String
+        get() = prefs.getString("tenza_sons", null) ?: "normal"
+        set(value) = prefs.edit().putString("tenza_sons", value).apply()
+
+    var sonDemarrage: Boolean
+        get() = prefs.getBoolean("tenza_son_demarrage", true)
+        set(value) = prefs.edit().putBoolean("tenza_son_demarrage", value).apply()
+
+    /** The city behind the clock of the Veilleuse, instead of black. */
+    var veilleuseDecor: Boolean
+        get() = prefs.getBoolean("tenza_veilleuse_decor", true)
+        set(value) = prefs.edit().putBoolean("tenza_veilleuse_decor", value).apply()
 
     var timeFormat: String
         get() = prefs.getString("time_format", null) ?: "H:mm"
@@ -196,6 +225,15 @@ class PrefsStore(context: Context) {
         get() = (prefs.all["last_seen_build"] as? Number)?.toLong()
         set(value) = prefs.edit().putLong("last_seen_build", value ?: 0).apply()
 
+    /** When GitHub was last asked for a new version, and the version the user put off. Both stay on this device. */
+    var updateChecked: Long
+        get() = prefs.getLong("tenza_maj_verifiee", 0)
+        set(value) = prefs.edit().putLong("tenza_maj_verifiee", value).apply()
+
+    var updateLater: String?
+        get() = prefs.getString("tenza_maj_plus_tard", null)
+        set(value) = prefs.edit().putString("tenza_maj_plus_tard", value).apply()
+
     var highlightAnimation: Boolean
         get() = prefs.getBoolean("app_highlight_animation_enabled", false)
         set(value) = prefs.edit().putBoolean("app_highlight_animation_enabled", value).apply()
@@ -243,7 +281,7 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putLong("screensaver_clock_size", value.toLong()).apply()
 
     var screensaverAnimation: String
-        get() = prefs.getString("screensaver_animation_style", null).let { if (it == "still") "fade" else it ?: "bounce" }
+        get() = prefs.getString("screensaver_animation_style", null).let { if (it == "still") "fade" else it ?: "fade" }
         set(value) = prefs.edit().putString("screensaver_animation_style", value).apply()
 
     /** A language tag such as "de", or "" for the system language. The Flutter app also stored "zh_Hant" and "iw": here the only Chinese is "zh". */

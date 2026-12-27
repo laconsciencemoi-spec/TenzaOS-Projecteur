@@ -71,15 +71,16 @@ class ScreenTest {
     }
 
     @Test
-    fun aNewInstallIsBlackWithWhiteSquircles() {
-        assertEquals(listOf("squircle", "FFFFFF", "Pitch Black"), PrefsStore(app).run { listOf(theme, accentColor, BACKDROPS.first().name) })
+    fun aNewInstallShowsTheCityOfTenza() {
+        assertEquals(listOf("tenza", "10E39A", "Ville Tenza"), PrefsStore(app).run { listOf(theme, accentColor, BACKDROPS.first().name) })
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).create().start().resume().get()
-        assertEquals(listOf(0xFF000000.toInt()), (activity.findViewById<View>(R.id.root).background as GradientDrawable).colors!!.distinct())
-        assertEquals(24, activity.style.cornerDp)
+        assertEquals(listOf(0xFF040B19.toInt(), 0xFF0B2B4D.toInt()), (activity.findViewById<View>(R.id.root).background as GradientDrawable).colors!!.distinct())
+        assertEquals(14, activity.style.cornerDp)
     }
 
     @Test
     fun theHueSliderColoursAWhiteAccent() {
+        PrefsStore(app).accentColor = "FFFFFF"
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).create().start().resume().get()
         activity.toggleDrawer()
         val items = activity.findViewById<ViewGroup>(R.id.drawer_items)

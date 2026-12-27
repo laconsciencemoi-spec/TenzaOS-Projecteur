@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.provider.Settings
@@ -28,7 +27,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.leanbitlab.ltvL.LauncherAccessibilityService
+import com.leanbitlab.ltvl.system.LauncherAccessibilityService
 import com.leanbitlab.ltvl.LtvApp
 import com.leanbitlab.ltvl.data.searchPlaces
 import com.leanbitlab.ltvl.R
@@ -51,13 +50,18 @@ import com.leanbitlab.ltvl.data.moveSpacer
 import com.leanbitlab.ltvl.data.removeSpacer
 import com.leanbitlab.ltvl.data.updateCategory
 import com.leanbitlab.ltvl.data.updateSpacer
+import com.leanbitlab.ltvl.system.InstallReceiver
 import com.leanbitlab.ltvl.system.NotificationService
 import com.leanbitlab.ltvl.system.Release
-import com.leanbitlab.ltvl.system.WeatherReceiver
 import com.leanbitlab.ltvl.system.download
-import com.leanbitlab.ltvl.system.installIntent
+import com.leanbitlab.ltvl.system.install
 import com.leanbitlab.ltvl.system.isNewer
 import com.leanbitlab.ltvl.system.latestRelease
+import com.leanbitlab.ltvl.system.WeatherReceiver
+import com.leanbitlab.ltvl.tenza.AMBIANCES
+import com.leanbitlab.ltvl.tenza.alpha
+import com.leanbitlab.ltvl.tenza.inter
+import com.leanbitlab.ltvl.tenza.nomCategorie
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,6 +86,7 @@ internal val GROUPS = listOf(
 internal val SUBPAGES = mapOf(
     R.string.continue_watching_options to R.string.all_apps,
     R.string.focus_animations to R.string.appearance,
+    R.string.tenza_sounds to R.string.appearance,
     R.string.time_heading to R.string.status_bar,
     R.string.weather to R.string.status_bar,
     R.string.data_usage to R.string.status_bar,
@@ -92,7 +97,7 @@ private val ROW_ICONS = mapOf(
     R.string.categories to R.drawable.ic_row_folder,
     R.string.hidden_apps to R.drawable.ic_row_hidden,
     R.string.continue_watching_options to R.drawable.ic_group_system,
-    R.string.theme to R.drawable.ic_row_theme,
+    R.string.theme to R.drawable.ic_row_focus,
     R.string.accent to R.drawable.ic_row_accent,
     R.string.background to R.drawable.ic_row_image,
     R.string.icon_opacity to R.drawable.ic_row_opacity,
@@ -115,8 +120,14 @@ private val ROW_ICONS = mapOf(
     R.string.back_action to R.drawable.ic_row_back,
     R.string.app_language to R.drawable.ic_row_globe,
     R.string.android_settings to R.drawable.ic_row_phone,
-    R.string.check_updates to R.drawable.ic_row_refresh,
+    R.string.tenza_ambiance to R.drawable.ic_row_theme,
+    R.string.tenza_traffic to R.drawable.ic_row_wave,
+    R.string.tenza_intro to R.drawable.ic_row_play,
+    R.string.tenza_night_city to R.drawable.ic_row_image,
     R.string.about to R.drawable.ic_row_info,
+    R.string.check_updates to R.drawable.ic_row_refresh,
+    R.string.download_install to R.drawable.ic_group_backup,
+    R.string.tenza_set_time to R.drawable.ic_row_clock,
     R.string.export_backup to R.drawable.ic_row_upload,
     R.string.restore_backup to R.drawable.ic_group_backup,
     R.string.auto_add to R.drawable.ic_row_add,
@@ -130,6 +141,9 @@ private val ROW_ICONS = mapOf(
     R.string.selector_animation to R.drawable.ic_row_wave,
     R.string.hide_highlight_outline to R.drawable.ic_row_hidden,
     R.string.key_click to R.drawable.ic_row_sound,
+    R.string.tenza_sounds to R.drawable.ic_row_sound,
+    R.string.tenza_sound_volume to R.drawable.ic_row_sound,
+    R.string.tenza_sound_start to R.drawable.ic_row_play,
     R.string.network_indicator to R.drawable.ic_row_globe,
     R.string.inputs to R.drawable.ic_group_display,
     R.string.notification_bell to R.drawable.ic_group_notifications,
@@ -167,14 +181,13 @@ private val ROW_ICONS = mapOf(
     R.string.delete to R.drawable.ic_row_delete,
     R.string.whats_new to R.drawable.ic_row_info,
     R.string.links to R.drawable.ic_row_globe,
-    R.string.download_install to R.drawable.ic_group_backup,
 )
 
 private val DATE_FORMATS = listOf("EEEE d", "E d", "dd/MM/y", "dd.MM.y", "E, dd.MM.y", "MMM d, y", "d MMMM", "M/d/y")
 private val TIME_FORMATS = listOf("H:mm", "hh:mm", "h:mm a", "hh:mm a", "HH:mm")
 private val SCREENSAVER_SIZES = listOf(75, 100, 125, 150)
 private val CLOCK_SIZES = listOf(18, 24, 32) // the big clock is the "apps at the bottom" layout
-internal val THEME_NAMES = listOf("modern" to R.string.theme_modern, "premium" to R.string.theme_premium, "glow" to R.string.theme_glow,
+internal val THEME_NAMES = listOf("tenza" to R.string.theme_tenza, "modern" to R.string.theme_modern, "premium" to R.string.theme_premium, "glow" to R.string.theme_glow,
     "squircle" to R.string.theme_squircle, "classic" to R.string.theme_classic, "capsule" to R.string.theme_capsule)
 
 private val LANGUAGES = listOf("en", "ar", "de", "es", "fr", "he", "hi", "it", "ja", "ko", "pt", "ru", "sl", "tr", "uk", "zh")
@@ -235,6 +248,10 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
     private fun build() {
         // A choice that closed the drawer still redraws its page.
         if (isOpen) activity.dimHome(dark = page != R.string.appearance && SUBPAGES[page] != R.string.appearance)
+        val a = cardStyle(prefs).ambiance
+        root.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(alpha(a.fond, 0xF7), alpha(a.fond, 0xF0))).apply {
+            setStroke(activity.resources.displayMetrics.density.toInt().coerceAtLeast(1), a.filet)
+        }
         items.removeAllViews()
         val top = panels.lastOrNull()
         if (top != null) {
@@ -338,9 +355,12 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             }
             R.string.continue_watching_options -> continueWatching()
             R.string.appearance -> {
+                setting(R.string.tenza_ambiance, AMBIANCES.map { it.id to it.nom }, prefs.ambianceId) { prefs.ambianceId = it; activity.restyle() }
                 setting(R.string.theme, THEME_NAMES.map { (v, l) -> v to activity.getString(l) }, prefs.theme) { prefs.theme = it; activity.restyle() }
                 item(R.string.accent) { colorPage() }.compoundDrawablesRelative[0]?.setTint(cardStyle(prefs).accent)
                 item(R.string.background, value = if (hasPicture()) null else (BACKDROPS.find { it.id == prefs.gradientId } ?: BACKDROPS.first()).name) { background() }
+                if (!hasPicture() && (prefs.gradientId ?: VILLE) == VILLE) toggle(R.string.tenza_traffic, prefs.decorAnime) { prefs.decorAnime = it }
+                toggle(R.string.tenza_intro, prefs.intro) { prefs.intro = it }
                 toggle(R.string.time_wallpaper, prefs.timeBasedWallpaper) { prefs.timeBasedWallpaper = it }
                 if (prefs.timeBasedWallpaper) {
                     item(R.string.pick_day_wallpaper) { activity.pickPicture("wallpaper_day") }
@@ -351,12 +371,20 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 toggle(R.string.category_titles, prefs.showCategoryTitles) { prefs.showCategoryTitles = it }
                 setting(R.string.icon_opacity, listOf(100, 80, 60, 40, prefs.iconOpacity).distinct().sortedDescending().map { "$it" to "$it%" }, "${prefs.iconOpacity}") { prefs.iconOpacity = it.toInt(); activity.restyle() }
                 sub(R.string.focus_animations)
+                sub(R.string.tenza_sounds)
             }
             R.string.focus_animations -> {
                 toggle(R.string.highlight_animation, prefs.highlightAnimation) { prefs.highlightAnimation = it }
                 toggle(R.string.selector_animation, prefs.selectorAnimation) { prefs.selectorAnimation = it }
                 toggle(R.string.hide_highlight_outline, prefs.hideHighlightOutline) { prefs.hideHighlightOutline = it }
-                toggle(R.string.key_click, prefs.keyClick) { prefs.keyClick = it }
+            }
+            R.string.tenza_sounds -> {
+                val volumes = listOf("off" to R.string.sounds_off, "doux" to R.string.sounds_soft, "normal" to R.string.sounds_normal, "fort" to R.string.sounds_loud)
+                setting(R.string.tenza_sound_volume, volumes.map { (v, l) -> v to activity.getString(l) }, prefs.sons) { prefs.sons = it }
+                if (prefs.sons != "off") {
+                    toggle(R.string.key_click, prefs.keyClick) { prefs.keyClick = it }
+                    if (prefs.intro) toggle(R.string.tenza_sound_start, prefs.sonDemarrage) { prefs.sonDemarrage = it }
+                }
             }
             R.string.display_screensaver -> {
                 item(R.string.screensaver_now) { activity.startActivity(Intent(activity, OledScreensaverActivity::class.java)) }
@@ -367,6 +395,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                     }
                     activity.tryStart(*tv.toTypedArray(), Intent(Settings.ACTION_DREAM_SETTINGS), Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
                 }
+                toggle(R.string.tenza_night_city, prefs.veilleuseDecor) { prefs.veilleuseDecor = it }
                 val styles = listOf("minimal" to R.string.style_minimal, "bold" to R.string.style_bold, "retro" to R.string.style_retro,
                     "elegant" to R.string.style_elegant)
                 setting(R.string.screensaver_clock_style, styles.map { (v, l) -> v to activity.getString(l) }, prefs.screensaverClockStyle) { prefs.screensaverClockStyle = it }
@@ -387,6 +416,9 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             R.string.time_heading -> {
                 toggle(R.string.show_clock, prefs.showTime) { prefs.showTime = it }
                 toggle(R.string.show_date, prefs.showDate) { prefs.showDate = it }
+                item(R.string.tenza_set_time, value = java.util.TimeZone.getDefault().run { getDisplayName(inDaylightTime(java.util.Date()), java.util.TimeZone.LONG) }) {
+                    activity.tryStart(Intent(Settings.ACTION_DATE_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+                }
                 item(R.string.date_time_format, value = "${sample(prefs.dateFormat)}   ${sample(prefs.timeFormat)}") { dateTimePage() }
                 setting(R.string.clock_size, CLOCK_SIZES.map { "$it" to "$it" }, "${prefs.clockSize}") { prefs.clockSize = it.toInt(); activity.restyle() }
             }
@@ -443,8 +475,8 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 switchRow(R.string.home_fix, homeFixOn()) { openHomeFix() }
                 toggle(R.string.start_on_boot, prefs.startOnBoot) { prefs.startOnBoot = it }
                 if (prefs.startOnBoot && bootBlocked()) hint(R.string.start_on_boot_hint)
+                item(R.string.check_updates, value = "v${currentVersion()}") { checkUpdates() }
                 item(R.string.android_settings) { activity.tryStart(Intent(Settings.ACTION_SETTINGS)) }
-                item(R.string.check_updates, value = "v${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}") { checkUpdates() }
                 item(R.string.about) { about() }
             }
             R.string.backup_restore -> {
@@ -499,8 +531,9 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
 
     private fun title(label: CharSequence) = TextView(activity).also {
         it.text = label
-        it.setTextColor(Color.WHITE)
+        it.setTextColor(cardStyle(prefs).ambiance.dispo)
         it.textSize = 20f
+        it.inter(650)
         it.setPadding(0, 0, 0, (8 * activity.resources.displayMetrics.density).toInt())
         items.addView(it)
     }
@@ -530,6 +563,10 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
     private var updateText: TextView? = null
     private var updateStatus: CharSequence = ""
     private var updateRelease: Release? = null
+    private var checkJob: Job? = null
+    private var downloadJob: Job? = null
+
+    private fun currentVersion() = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty()
 
     private fun setUpdateStatus(text: CharSequence, speak: Boolean = true) {
         updateStatus = text
@@ -537,29 +574,29 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         updateText?.text = text
     }
 
-    private var checkJob: Job? = null
-    private var downloadJob: Job? = null
+    private fun updatePage() = panel(activity.getString(R.string.check_updates)) {
+        updateText = note(updateStatus)
+        updateRelease?.let { release ->
+            item(R.string.download_install, value = release.version) { downloadAndInstall(release) }
+        }
+    }
+
+    /** One check and one download at a time: opening the page again shows how far it is. */
+    private fun updateBusy() = checkJob?.isActive == true || downloadJob?.isActive == true
 
     private fun checkUpdates() {
-        // One check and one download at a time: opening the page again shows how far it is.
-        val busy = checkJob?.isActive == true || downloadJob?.isActive == true
+        val busy = updateBusy()
         if (!busy) {
             updateRelease = null
             updateStatus = activity.getString(R.string.checking_updates)
         }
-        panel(activity.getString(R.string.check_updates)) {
-            updateText = note(updateStatus)
-            updateRelease?.let { release ->
-                item(R.string.download_install, value = release.version) { downloadAndInstall(release) }
-            }
-        }
+        updatePage()
         if (busy) return
         checkJob = activity.scope.launch {
             val release = withContext((activity.application as LtvApp).netDispatcher) { latestRelease() }
-            val current = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty()
             when {
                 release == null -> setUpdateStatus(activity.getString(R.string.update_failed))
-                !isNewer(release.version, current) -> setUpdateStatus(activity.getString(R.string.up_to_date))
+                !isNewer(release.version, currentVersion()) -> setUpdateStatus(activity.getString(R.string.up_to_date))
                 else -> {
                     updateRelease = release
                     setUpdateStatus(activity.getString(R.string.update_available, release.version))
@@ -569,22 +606,37 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         }
     }
 
+    /** From the notice on the home screen: straight to the download. */
+    fun updateNow(release: Release) {
+        if (!updateBusy()) {
+            updateRelease = release
+            updateStatus = activity.getString(R.string.update_available, release.version)
+        }
+        updatePage()
+        downloadAndInstall(release)
+    }
+
     private fun downloadAndInstall(release: Release) {
         if (downloadJob?.isActive == true) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
             setUpdateStatus(activity.getString(R.string.allow_installs))
             activity.tryStart(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${activity.packageName}"))
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${activity.packageName}")),
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES), Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS)
             )
             return
         }
+        InstallReceiver.onFailed = { setUpdateStatus(activity.getString(R.string.install_failed)) }
         downloadJob = activity.scope.launch {
-            val file = withContext((activity.application as LtvApp).netDispatcher) {
+            val network = (activity.application as LtvApp).netDispatcher
+            val file = withContext(network) {
                 download(activity, release) { percent ->
                     activity.runOnUiThread { setUpdateStatus(activity.getString(R.string.downloading, percent), speak = false) }
                 }
             }
-            if (file == null) setUpdateStatus(activity.getString(R.string.update_failed)) else activity.tryStart(installIntent(activity, file))
+            if (file == null) { setUpdateStatus(activity.getString(R.string.update_failed)); return@launch }
+            setUpdateStatus(activity.getString(R.string.installing))
+            if (!withContext(network) { install(activity, file) }) setUpdateStatus(activity.getString(R.string.install_failed))
         }
     }
 
@@ -633,7 +685,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         // Same font, height and inset as the switch rows.
         val density = activity.resources.displayMetrics.density
         val pad = (16 * density).toInt()
-        it.typeface = Typeface.DEFAULT
+        it.inter(400)
         it.minimumHeight = (56 * density).toInt()
         it.setPadding(pad, pad / 2, pad, pad / 2)
         it.gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -649,7 +701,8 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             addState(intArrayOf(android.R.attr.state_focused), focusedBox(cardStyle(prefs).accent, density))
             addState(intArrayOf(), GradientDrawable().apply {
                 cornerRadius = 8 * density
-                setColor(0xFF2A2A2A.toInt())
+                setColor(cardStyle(prefs).ambiance.surface)
+                setStroke(density.toInt().coerceAtLeast(1), alpha(cardStyle(prefs).ambiance.contour, 0x99))
             })
         }
     }
@@ -781,7 +834,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         val firstRow = items.childCount
         activity.layout.editorRows().forEach { row ->
             when (row) {
-                is HomeRow.Apps -> button(row.category.name) { editCategory(row.category) }.icon(R.drawable.ic_row_folder)
+                is HomeRow.Apps -> button(nomCategorie(activity, row.category.name)) { editCategory(row.category) }.icon(R.drawable.ic_row_folder)
                 is HomeRow.Gap -> button(withValue(activity.getString(R.string.spacer), "${row.spacer.heightDp} dp")) { editSpacer(row.spacer) }.icon(R.drawable.ic_row_sort)
                 HomeRow.Clock, is HomeRow.Watch -> Unit
             }
@@ -812,10 +865,10 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         fun label(id: Int) = activity.getString(id)
         fun now() = activity.layout.categories.find { it.id == opened.id } ?: opened // this page stays open after a change
         fun update(change: Category.() -> Category) = activity.edit { data -> data.categories.find { it.id == opened.id }?.let { data.updateCategory(it.change()) } ?: data }
-        panel({ now().name }) {
+        panel({ nomCategorie(activity, now().name) }) {
             val category = now()
             val grid = category.layoutMode == LayoutMode.GRID
-            item(R.string.rename) { askName(label(R.string.rename), category.name) { update { copy(name = it) } } }
+            item(R.string.rename) { nomCategorie(activity, category.name).let { shown -> askName(label(R.string.rename), shown) { if (it != shown) update { copy(name = it) } } } }
             moveRows({ it is HomeRow.Apps && it.category.id == category.id }) { data, step -> data.moveCategory(category.id, step) }
             item(if (grid) R.string.show_as_row else R.string.show_as_grid) { update { copy(layoutMode = if (grid) LayoutMode.ROW else LayoutMode.GRID) } }
             val size = if (grid) category.columnsCount else category.rowHeightDp
@@ -831,8 +884,8 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 }
             }
             item(R.string.delete) {
-                panel(category.name) {
-                    note(activity.getString(R.string.delete_confirm, category.name))
+                panel(nomCategorie(activity, category.name)) {
+                    note(activity.getString(R.string.delete_confirm, nomCategorie(activity, category.name)))
                     item(R.string.delete, icon = null) { closeTop(2); activity.edit { it.removeCategory(category.id) } }
                     item(android.R.string.cancel) { closeTop() }
                 }
@@ -911,7 +964,8 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             label to { activity.tryStart(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
         val entries = listOf(
-            link("GitHub", "https://github.com/LeanBitLab/L2TvLauncher"),
+            link("GitHub (L2TvLauncher)", "https://github.com/LeanBitLab/L2TvLauncher"),
+            link("GPL-3.0", "https://www.gnu.org/licenses/gpl-3.0.html"),
             link(activity.getString(R.string.website), "https://leanbitlab.github.io/LeanBitLab/"),
             link("Telegram (@LeanBitLab)", "https://t.me/LeanBitLab"),
             link("Reddit (r/LeanBitLab_)", "https://www.reddit.com/r/LeanBitLab_/"),
