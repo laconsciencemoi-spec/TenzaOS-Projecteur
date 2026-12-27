@@ -1,3 +1,3 @@
-- Entrées HDMI : TenzaOS affiche lui-même l’image, sans appli TV.
-- Seules les prises où un appareil est branché sont proposées ; les autres restent dans « Autres entrées ».
-- Atelier > Barre d’état > HDMI et entrées : masquer une prise en trop, choisir l’appli qui les ouvre, voir l’état des entrées.
+- Lecteur de musique : la chanson en cours s’affiche en haut de l’accueil. Ouvre-la pour voir la pochette et changer de morceau.
+- Comptes avec mot de passe, et contrôle parental : applis autorisées, temps par jour, heure du coucher, mot de passe sur les applis de ton choix. Atelier > Comptes et contrôle parental.
+- Conscience, l’IA du jeu Roblox, habite maintenant ici : le cercle en haut de l’accueil.

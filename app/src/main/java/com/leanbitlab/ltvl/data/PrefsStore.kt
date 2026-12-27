@@ -170,6 +170,14 @@ class PrefsStore(context: Context) {
         get() = prefs.getBoolean("show_inputs_widget_in_status_bar", true)
         set(value) = prefs.edit().putBoolean("show_inputs_widget_in_status_bar", value).apply()
 
+    var showMusic: Boolean
+        get() = prefs.getBoolean("tenza_musique", true)
+        set(value) = prefs.edit().putBoolean("tenza_musique", value).apply()
+
+    var showConscience: Boolean
+        get() = prefs.getBoolean("tenza_conscience", true)
+        set(value) = prefs.edit().putBoolean("tenza_conscience", value).apply()
+
     var showNotifications: Boolean
         get() = prefs.getBoolean("show_notifications_widget_in_status_bar", true)
         set(value) = prefs.edit().putBoolean("show_notifications_widget_in_status_bar", value).apply()

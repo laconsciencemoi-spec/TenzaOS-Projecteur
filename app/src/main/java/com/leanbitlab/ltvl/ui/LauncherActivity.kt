@@ -83,6 +83,7 @@ import com.leanbitlab.ltvl.system.latestRelease
 import com.leanbitlab.ltvl.tenza.IntroView
 import com.leanbitlab.ltvl.tenza.Secours
 import com.leanbitlab.ltvl.tenza.SecoursActivity
+import com.leanbitlab.ltvl.tenza.SeuilActivity
 import com.leanbitlab.ltvl.tenza.Son
 import com.leanbitlab.ltvl.tenza.TraficView
 import com.leanbitlab.ltvl.tenza.ambiance
@@ -146,7 +147,46 @@ class LauncherActivity : Activity(), HomeHost {
 
     /** The logo, in place but not started: its first image hides the home screen while it loads. */
     private var intro: IntroView? = null
+    private var introEnCours = false
     private val lancerIntro = Runnable { lancerIntro() }
+
+    // --- Accounts
+
+    /** Without a session the home screen shows only its background, and the login screen opens over it. */
+    private fun verrouiller() {
+        val locked = app.comptes.verrouille
+        (views.statusBar.parent as View).visibility = if (locked) View.INVISIBLE else View.VISIBLE
+        if (!locked) return
+        moving = null
+        closeDrawer()
+        lastFocus = null
+        if (!introEnCours) startActivity(SeuilActivity.intention(this))
+    }
+
+    /** For the Atelier: another account takes over. */
+    fun verrouillerMaintenant() = verrouiller()
+
+    private var enAttente: (() -> Unit)? = null
+    /** The parent's password was typed just now: it holds until the next return to the home screen. */
+    private var passeNeuf = false
+    private var passeUtilise = false
+
+    /** Does it at once, or after the parent's password if the account has rules. */
+    fun avecParent(action: () -> Unit) {
+        if (app.comptes.restreint) demanderMotDePasse(action) else action()
+    }
+
+    private fun demanderMotDePasse(action: () -> Unit) {
+        enAttente = action
+        @Suppress("DEPRECATION")
+        startActivityForResult(SeuilActivity.intention(this, SeuilActivity.DEMANDE), REQUEST_PARENT)
+    }
+
+    private fun autorise(intent: Intent): Boolean {
+        if (!app.comptes.existent) return true
+        val target = intent.component?.packageName ?: intent.`package` ?: packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName ?: return true
+        return app.comptes.permis(target)
+    }
 
     private fun montrerIntro() {
         if (app.introVue) return
@@ -157,7 +197,9 @@ class LauncherActivity : Activity(), HomeHost {
     /** Also for the Atelier, to hear the startup sound again. */
     fun rejouerIntro() {
         if (intro != null) return
+        introEnCours = true
         intro = IntroView(this, ambiance(app.prefs.ambianceId)).also {
+            it.fin = { introEnCours = false; if (resumed) { verrouiller(); showNotice() } }
             views.root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         // Behind the boot animation nobody would see or hear it: it starts once the window is in front.
@@ -285,7 +327,15 @@ class LauncherActivity : Activity(), HomeHost {
 
     override fun onResume() {
         super.onResume()
+        if (passeNeuf) {
+            passeNeuf = false
+        } else if (app.comptes.passe) {
+            app.comptes.passe = false
+            closeDrawer()
+        }
+        passeUtilise = false
         montrerIntro() // the box woke up
+        verrouiller()
         loadWallpaper()
         render() // icons were dropped while hidden
         observeWatchNext()
@@ -422,7 +472,8 @@ class LauncherActivity : Activity(), HomeHost {
         goToTop = false
         var rows = allRows()
         val shown = visiblePrograms(
-            watching, app.prefs.hiddenWatchPackages + layout.apps.filter { it.isHidden }.map { it.packageName },
+            if (app.comptes.restreint) watching.filter { app.comptes.permis(it.packageName) } else watching,
+            app.prefs.hiddenWatchPackages + layout.apps.filter { it.isHidden }.map { it.packageName },
             app.prefs.hiddenWatchIds, app.prefs.watchHideAt, app.prefs.watchMax,
         )
         if (app.prefs.showContinueWatching && shown.isNotEmpty()) {
@@ -480,6 +531,7 @@ class LauncherActivity : Activity(), HomeHost {
         withContext(this.app.iconDispatcher) { this@LauncherActivity.app.iconLoader.load(app) }
 
     override fun open(app: AppEntry) {
+        if (!this@LauncherActivity.app.comptes.permis(app.packageName)) return demanderMotDePasse { open(app) }
         val intent = launchIntent(packageManager, app.packageName)
         // No intent: the app was disabled or removed since the last sync, so say so instead of doing nothing.
         if (intent == null) { failed(); return }
@@ -490,7 +542,7 @@ class LauncherActivity : Activity(), HomeHost {
         edit { data -> data.updateApp(app.packageName) { it.copy(lastLaunched = now) } }
     }
 
-    override fun showActions(app: AppEntry, category: Category) = showAppActions(this, app, category)
+    override fun showActions(app: AppEntry, category: Category) = avecParent { showAppActions(this, app, category) }
 
     override val showProgress get() = app.prefs.watchProgress
     override val watchCardHeight get() = app.prefs.watchCardHeight
@@ -503,6 +555,7 @@ class LauncherActivity : Activity(), HomeHost {
     override fun cachedPoster(program: WatchProgram, width: Int, height: Int) = app.posters.cached(program, width, height)
 
     override fun open(program: WatchProgram) {
+        if (!app.comptes.permis(program.packageName)) return demanderMotDePasse { open(program) }
         val intent = watchIntent(program.intentUri)
         rememberCard()
         if (intent == null || !startQuietly(intent)) openApp(program.packageName) else app.sons.jouer(Son.LANCEMENT)
@@ -519,6 +572,7 @@ class LauncherActivity : Activity(), HomeHost {
     }
 
     override fun showActions(program: WatchProgram) {
+        if (app.comptes.restreint) return avecParent { showActions(program) }
         val appName = layout.apps.firstOrNull { it.packageName == program.packageName }?.displayName ?: program.packageName
         val percent = if (program.progress > 0) "${(program.progress * 100).toInt()}%" else null
         val entries = listOf<Pair<String, () -> Unit>>(
@@ -610,7 +664,12 @@ class LauncherActivity : Activity(), HomeHost {
 
     /** For callers with a fallback, which reports the failure if it fails too. */
     private fun startQuietly(intent: Intent): Boolean = try {
-        startActivity(intent)
+        if (autorise(intent)) {
+            startActivity(intent)
+            passeUtilise = app.comptes.passe
+        } else {
+            demanderMotDePasse { startQuietly(intent) }
+        }
         true
     } catch (_: ActivityNotFoundException) {
         false
@@ -625,6 +684,7 @@ class LauncherActivity : Activity(), HomeHost {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (app.comptes.verrouille) return true // the login screen is on its way
         val down = event.action == KeyEvent.ACTION_DOWN
         val code = event.keyCode
         if (down) {
@@ -664,7 +724,7 @@ class LauncherActivity : Activity(), HomeHost {
         if (down && event.repeatCount == 0) {
             when {
                 code == KeyEvent.KEYCODE_MENU -> {
-                    if (open) closeDrawer() else openDrawer()
+                    if (open) closeDrawer() else avecParent(::openDrawer)
                     return true
                 }
                 open && code == endKey && currentFocus !is GradientSlider && currentFocus !is EditText -> {
@@ -738,6 +798,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     /** On the home screen Back only leaves move mode or the drawer. */
     private fun handleBack() {
+        if (app.comptes.verrouille) return
         when {
             moving != null -> {
                 moving = null
@@ -755,7 +816,7 @@ class LauncherActivity : Activity(), HomeHost {
         val sleep = listOf("com.google.android.tv.settings", "com.android.tv.settings")
             .map { Intent("com.google.android.pano.action.SLEEP").setPackage(it).addCategory(Intent.CATEGORY_DEFAULT) }
         val dream = Intent(Intent.ACTION_MAIN).setClassName("com.android.systemui", "com.android.systemui.Somnambulator")
-        val target = (sleep + dream).firstOrNull { packageManager.resolveActivity(it, 0) != null }
+        val target = (if (app.comptes.restreint) emptyList() else sleep + dream).firstOrNull { packageManager.resolveActivity(it, 0) != null }
         handler.removeCallbacks(ambientCheck)
         if (target != null && startQuietly(target)) handler.postDelayed(ambientCheck, AMBIENT_CHECK_MS) else idle.run()
     }
@@ -777,7 +838,7 @@ class LauncherActivity : Activity(), HomeHost {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = handleBack()
 
-    fun toggleDrawer() = if (drawer?.isOpen == true) closeDrawer() else openDrawer()
+    fun toggleDrawer() = if (drawer?.isOpen == true) closeDrawer() else avecParent(::openDrawer)
 
     private fun openDrawer() {
         moving = null
@@ -816,6 +877,7 @@ class LauncherActivity : Activity(), HomeHost {
         app.sons.jouer(Son.FERMETURE)
         drawer?.applyAccent()
         drawer?.root?.visibility = View.GONE
+        if (!passeUtilise) app.comptes.passe = false // an app opened from here keeps it until the return
         views.categories.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         restoreFocus(lastFocus)
     }
@@ -899,6 +961,15 @@ class LauncherActivity : Activity(), HomeHost {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_PARENT) {
+            val action = enAttente
+            enAttente = null
+            if (resultCode != RESULT_OK || action == null || app.comptes.session == null) return
+            app.comptes.passe = true
+            passeNeuf = true
+            action()
+            return
+        }
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         if (requestCode == REQUEST_EXPORT) export(uri)
@@ -1033,7 +1104,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     /** One at a time, and only where it can be seen: a notice counts as shown from then on. */
     private fun showNotice() {
-        if (!noticesReady || !resumed || drawer?.isOpen == true || moving != null) return
+        if (!noticesReady || !resumed || introEnCours || app.comptes.verrouille || app.comptes.restreint || drawer?.isOpen == true || moving != null) return
         if (!offerBackdrop() && !offerImport()) showWhatsNewIfDue()
     }
 
@@ -1052,13 +1123,14 @@ class LauncherActivity : Activity(), HomeHost {
     /** Twice a day at most. The notice waits for a quiet home screen: never over the drawer, a moved app or another app. */
     private fun lookForUpdate() {
         val now = System.currentTimeMillis()
+        if (app.comptes.verrouille || app.comptes.restreint) return // a parent decides
         if (updateJob?.isActive == true || now - app.prefs.updateChecked in 0 until UPDATE_EVERY_MS) return
         updateJob = scope.launch {
             val release = withContext(app.netDispatcher) { latestRelease() } ?: return@launch // offline: asked again at the next return
             app.prefs.updateChecked = now
             val current = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
             if (!isNewer(release.version, current) || release.version == app.prefs.updateLater) return@launch
-            if (!resumed || drawer?.isOpen == true || moving != null) { app.prefs.updateChecked = 0; return@launch }
+            if (!resumed || drawer?.isOpen == true || moving != null || app.comptes.verrouille) { app.prefs.updateChecked = 0; return@launch }
             announce(release)
         }
     }
@@ -1129,3 +1201,4 @@ private const val FLUTTER_ID = "com.leanbitlab.ltvL"
 const val REQUEST_EXPORT = 2
 const val REQUEST_PICTURE = 3
 const val REQUEST_BANNER = 4
+private const val REQUEST_PARENT = 5

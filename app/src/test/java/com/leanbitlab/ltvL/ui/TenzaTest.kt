@@ -327,6 +327,56 @@ class TenzaTest {
     }
 
     @Test
+    fun thePlayerThatPlaysIsShownFirst() {
+        val (playing, paused, stopped) = listOf(android.media.session.PlaybackState.STATE_PLAYING, android.media.session.PlaybackState.STATE_PAUSED, android.media.session.PlaybackState.STATE_STOPPED)
+        fun pick(vararg states: Int?) = com.leanbitlab.ltvl.tenza.choisirLecteur(states.toList())
+        assertEquals(1, pick(paused, playing))
+        assertEquals(1, pick(stopped, paused))
+        assertEquals(-1, pick(stopped, null))
+        assertEquals("3:05", com.leanbitlab.ltvl.tenza.duree(185_900))
+        assertEquals("1:00:09", com.leanbitlab.ltvl.tenza.duree(3_609_000))
+    }
+
+    @Test
+    fun thePlayerShowsTheSong() {
+        org.robolectric.shadows.ShadowInstrumentation.getInstrumentation().setInTouchMode(false) // a remote, not a finger
+        val screen = Robolectric.buildActivity(com.leanbitlab.ltvl.tenza.LecteurActivity::class.java).setup().get()
+        fun shown(text: String) = ArrayList<View>().also { screen.window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }.any { it.isShown }
+        val description = View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION
+        fun button(id: Int) = ArrayList<View>().also { screen.window.decorView.findViewsWithText(it, app.getString(id), description) }.firstOrNull { it.isShown }
+        save(screen.window.decorView, "lecteur_vide")
+        val cover = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFD81B60.toInt()) }
+        screen.afficher(com.leanbitlab.ltvl.tenza.Morceau("Chanson d’exemple", "Artiste d’exemple", "Musique", cover, true, 200_000, 65_000))
+        shadowOf(Looper.getMainLooper()).idle()
+        save(screen.window.decorView, "lecteur")
+        assertTrue(shown("Chanson d’exemple"))
+        assertTrue(shown("1:05 / 3:20"))
+        assertTrue(button(R.string.music_pause)!!.isFocused)
+        screen.afficher(com.leanbitlab.ltvl.tenza.Morceau("Radio", "", "Radio", null, false, precedent = false, suivant = false))
+        shadowOf(Looper.getMainLooper()).idle()
+        save(screen.window.decorView, "lecteur_radio")
+        assertEquals(null, button(R.string.music_next))
+        assertTrue(button(R.string.music_play) != null)
+    }
+
+    @Test
+    fun theSongShowsInTheStatusBar() {
+        app.introVue = true
+        val activity = home()
+        val bar = LauncherActivity::class.java.getDeclaredField("statusBar").apply { isAccessible = true }.get(activity) as StatusBar
+        bar.showMusic(com.leanbitlab.ltvl.tenza.Morceau("Une chanson avec un titre vraiment très long", "Artiste d’exemple", "Musique", null, true))
+        wait()
+        bar.showMusic(com.leanbitlab.ltvl.tenza.Morceau("Une chanson avec un titre vraiment très long", "Artiste d’exemple", "Musique", null, true))
+        shadowOf(Looper.getMainLooper()).idle()
+        save(activity.window.decorView, "accueil_musique")
+        val left = activity.findViewById<ViewGroup>(R.id.status_left)
+        val chip = (0 until left.childCount).map { left.getChildAt(it) as TextView }.single { it.text.startsWith("Une chanson") }
+        assertTrue(chip.isShown)
+        chip.performClick()
+        assertEquals(com.leanbitlab.ltvl.tenza.LecteurActivity::class.java.name, shadowOf(activity).nextStartedActivity.component!!.className)
+    }
+
+    @Test
     fun theLogoShowsOnceAndLeaves() {
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).create().get()
         val root = activity.findViewById<ViewGroup>(R.id.root)

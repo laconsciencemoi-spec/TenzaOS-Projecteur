@@ -19,6 +19,9 @@ import com.leanbitlab.ltvl.media.IconLoader
 import com.leanbitlab.ltvl.media.WallpaperLoader
 import com.leanbitlab.ltvl.system.AppRepository
 import com.leanbitlab.ltvl.tenza.Ambiance
+import com.leanbitlab.ltvl.system.accueillir
+import com.leanbitlab.ltvl.tenza.Comptes
+import com.leanbitlab.ltvl.tenza.Conscience
 import com.leanbitlab.ltvl.tenza.Decor
 import com.leanbitlab.ltvl.tenza.Secours
 import com.leanbitlab.ltvl.tenza.Sons
@@ -41,7 +44,13 @@ class LtvApp : Application() {
         private val tropTard = Runnable { introVue = true } // woke up in another app: no logo at a later return home
         override fun onReceive(context: Context, intent: Intent) {
             main.removeCallbacks(tropTard)
-            if (intent.action == Intent.ACTION_SCREEN_OFF) introVue = false else main.postDelayed(tropTard, 10_000)
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                introVue = false
+                if (comptes.existent) comptes.fermer() // whoever wakes it up says who they are
+            } else {
+                main.postDelayed(tropTard, 10_000)
+                if (comptes.verrouille) accueillir(this@LtvApp)
+            }
         }
     }
 
@@ -62,6 +71,8 @@ class LtvApp : Application() {
     var askBackdrop = false
 
     val prefs by lazy { PrefsStore(this) }
+    val comptes by lazy { Comptes(this).also { it.auVerrou = { accueillir(this) } } }
+    val conscience by lazy { Conscience(this) }
     val sons by lazy { Sons(this, prefs) }
     val apps by lazy { AppRepository(this, db) { icons.remove(it); iconLoader.forget(it) } }
     val icons by lazy { IconDiskCache(cacheDir) }

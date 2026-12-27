@@ -20,8 +20,8 @@ android {
         minSdk = 21
         targetSdk = 36
         // Raise both for every release; the tag must be "v" + versionName
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
     }
 
     // No dependency metadata blob in the APK (IzzyOnDroid/F-Droid)

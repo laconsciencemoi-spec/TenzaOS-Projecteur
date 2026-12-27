@@ -30,7 +30,11 @@ import com.leanbitlab.ltvl.data.Weather
 import com.leanbitlab.ltvl.data.currentTempC
 import com.leanbitlab.ltvl.system.NotificationService
 import com.leanbitlab.ltvl.tenza.Entree
+import com.leanbitlab.ltvl.tenza.ConscienceActivity
 import com.leanbitlab.ltvl.tenza.EntreeActivity
+import com.leanbitlab.ltvl.tenza.LecteurActivity
+import com.leanbitlab.ltvl.tenza.Morceau
+import com.leanbitlab.ltvl.tenza.Musique
 import com.leanbitlab.ltvl.tenza.applisVideo
 import com.leanbitlab.ltvl.tenza.entreesUtiles
 import com.leanbitlab.ltvl.tenza.intentionVideo
@@ -48,8 +52,18 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
     private val clock = right.findViewById<TextView>(R.id.clock).apply { box(iconOnly = false) }
     private val settings = chip(R.drawable.ic_status_settings, R.string.settings) { activity.toggleDrawer() }
     val weather: TextView = chip { app.packageManager.getLaunchIntentForPackage("org.breezyweather")?.let { activity.tryStart(it) } }
-    private val inputs = chip(R.drawable.ic_status_tv, R.string.inputs) { showInputs() }
-    private val bell = chip(R.drawable.ic_status_bell, R.string.notification_bell) { showNotifications() }
+    private val inputs = chip(R.drawable.ic_status_tv, R.string.inputs) { if (app.comptes.compte?.regles?.hdmi != false) showInputs() else activity.avecParent { showInputs() } }
+    private val music = chip(R.drawable.ic_status_music, R.string.music) { activity.tryStart(Intent(activity, LecteurActivity::class.java)) }.apply {
+        maxWidth = (300 * resources.displayMetrics.density).toInt()
+        isSingleLine = true
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val conscience = chip(R.drawable.ic_status_conscience, R.string.conscience) {
+        val open = { activity.tryStart(Intent(activity, ConscienceActivity::class.java)); Unit }
+        if (app.comptes.compte?.regles?.conscience != false) open() else activity.avecParent(open)
+    }
+    private val musique: Musique = Musique(app) { if (started) showMusic(currentMusic()) }
+    private val bell = chip(R.drawable.ic_status_bell, R.string.notification_bell) { activity.avecParent { showNotifications() } }
     private val network = chip(R.drawable.ic_status_wifi, R.string.network_indicator) { activity.tryStart(Intent(if (vpnActive) Settings.ACTION_VPN_SETTINGS else Settings.ACTION_WIFI_SETTINGS)) }
     private val data = chip(R.drawable.ic_status_data, R.string.data_usage) { dataClicked() }
     private val speed = chip(0, R.string.network_speed) {}
@@ -95,7 +109,7 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
 
     init {
         // As in the Flutter app: settings and status icons on the left, weather beside the clock on the right.
-        listOf(settings, inputs, bell, network, data, speed).forEach { left.addView(it, params()) }
+        listOf(settings, conscience, inputs, bell, network, data, speed, music).forEach { left.addView(it, params()) }
         right.addView(weather, 0, params())
         settings.visibility = android.view.View.VISIBLE
     }
@@ -142,6 +156,7 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
                 main.postDelayed({ bellQueued = false; if (started) updateBell() }, 500)
             }
         }
+        musique.demarrer()
         refresh()
     }
 
@@ -154,11 +169,12 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
         runCatching { ContextCompat.getSystemService(app, ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
         activity.unregisterReceiver(weatherReceiver)
         NotificationService.onChange = null
+        musique.arreter()
     }
 
     /** After a preference or a system state changed. */
     fun refresh() {
-        listOf(settings, weather, inputs, bell, network, data, speed, clock).forEach { it.decorate() }
+        listOf(settings, conscience, weather, inputs, bell, network, data, speed, music, clock).forEach { it.decorate() }
         // Below a big clock the small one comes and goes, so the weather takes the corner and stays there.
         val at = if (prefs.appsAtBottom) 1 else 0
         if (right.indexOfChild(weather) != at) {
@@ -170,6 +186,8 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
         show(weather, if (prefs.showWeather) (parsed ?: builtinWeather())?.text(activity, activity.locale, prefs.fahrenheit, warnings) else null)
 
         updateBell()
+        showMusic(currentMusic())
+        show(conscience, if (prefs.showConscience) "" else null)
         showNetwork()
         show(inputs, if (prefs.showInputs && entreesUtiles(inputList, prefs.entreesMasquees).isNotEmpty()) "" else null)
         show(data, if (prefs.showData) dataLabel() else null)
@@ -204,6 +222,11 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
             }) return
         show(network, if (prefs.showNetwork) networkText() else null)
     }
+
+    private fun currentMusic(): Morceau? = if (prefs.showMusic) musique.morceau() else null
+
+    /** The song playing in any app. Its chip opens the player. */
+    internal fun showMusic(song: Morceau?) = show(music, song?.ligne)
 
     private fun updateBell() {
         val count = NotificationService.active(prefs).size

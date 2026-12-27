@@ -29,6 +29,9 @@ class IntroView(context: Context, private val a: Ambiance) : View(context) {
     private val slow = DecelerateInterpolator(2f)
     private var animator: ValueAnimator? = null
 
+    /** Called once it has left. */
+    var fin: (() -> Unit)? = null
+
     /** 0 to 1 over the whole intro. */
     var temps = 0f
         set(value) { field = value; invalidate() }
@@ -41,7 +44,7 @@ class IntroView(context: Context, private val a: Ambiance) : View(context) {
             interpolator = LinearInterpolator()
             addUpdateListener { temps = it.animatedValue as Float }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) { Handler(Looper.getMainLooper()).post { (parent as? ViewGroup)?.removeView(this@IntroView) } }
+                override fun onAnimationEnd(animation: Animator) { Handler(Looper.getMainLooper()).post { (parent as? ViewGroup)?.removeView(this@IntroView); fin?.invoke(); fin = null } }
             })
             start()
         }

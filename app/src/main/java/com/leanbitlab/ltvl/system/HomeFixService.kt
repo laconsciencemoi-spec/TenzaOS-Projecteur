@@ -11,10 +11,18 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
+import com.leanbitlab.ltvl.LtvApp
+import com.leanbitlab.ltvl.tenza.Comptes
 import com.leanbitlab.ltvl.ui.LauncherActivity
 
 private const val DREAM_BOOT = "dreaming_since_boot"
 private const val NO_BOOT = -1
+
+/** Brings TenzaOS to the front. From the background Android allows it only while the service below is on. */
+fun accueillir(context: Context) {
+    runCatching { context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
+}
 
 /** For TVs whose own launcher takes the Home button: catches it and opens this one. */
 class LauncherAccessibilityService : AccessibilityService() {
@@ -49,7 +57,23 @@ class LauncherAccessibilityService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** For the parental control only: another app has come to the front. Nothing of its content is read. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val name = event.packageName?.toString() ?: return
+        val comptes = (application as? LtvApp)?.comptes ?: return
+        if (!comptes.permis(name) && surveillee(name, comptes)) accueillir(this)
+    }
+
+    /** Only what the user can open: keyboards, dialogs of the system and other home screens stay. */
+    private fun surveillee(name: String, comptes: Comptes): Boolean {
+        if (comptes.estReglage(name)) return true
+        if (launchIntent(packageManager, name) == null) return false
+        val keyboards = getSystemService(InputMethodManager::class.java)?.enabledInputMethodList.orEmpty()
+        if (keyboards.any { it.packageName == name }) return false
+        @Suppress("DEPRECATION")
+        return packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).none { it.activityInfo.packageName == name }
+    }
 
     override fun onInterrupt() = Unit
 
@@ -60,10 +84,7 @@ class LauncherAccessibilityService : AccessibilityService() {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             // A consumed Home never wakes the screensaver, which would stay on top of us.
             if (covered) performGlobalAction(GLOBAL_ACTION_BACK)
-            startActivity(
-                Intent(this, LauncherActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            )
+            accueillir(this)
         }
         return true
     }

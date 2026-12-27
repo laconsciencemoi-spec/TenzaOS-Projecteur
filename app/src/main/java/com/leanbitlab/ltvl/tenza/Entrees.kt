@@ -185,12 +185,13 @@ class EntreeActivity : Activity() {
         panneau.visibility = View.VISIBLE
         bouton(getString(R.string.input_retry)) { regler() }.requestFocus()
         bouton(getString(R.string.input_seen)) { panneau.visibility = View.GONE }
-        applisVideo(this, entree).take(3).forEach { appli ->
+        val comptes = (application as LtvApp).comptes
+        applisVideo(this, entree).filter { appli -> android.content.ComponentName.unflattenFromString(appli.composant)?.let { comptes.permis(it.packageName) } != false }.take(3).forEach { appli ->
             bouton(getString(R.string.input_with, appli.nom)) {
                 if (runCatching { startActivity(intentionVideo(appli, entree)) }.isSuccess) finish() else etat.text = getString(R.string.cannot_open)
             }
         }
-        bouton(getString(R.string.input_hide)) { prefs.entreesMasquees += entree; finish() }
+        if (!comptes.restreint) bouton(getString(R.string.input_hide)) { prefs.entreesMasquees += entree; finish() }
     }
 
     private fun bouton(label: String, action: () -> Unit) = Button(this).also {
