@@ -234,6 +234,15 @@ class PrefsStore(context: Context) {
         get() = prefs.getString("tenza_maj_plus_tard", null)
         set(value) = prefs.edit().putString("tenza_maj_plus_tard", value).apply()
 
+    /** Video sockets the user hid, and the app that opens them (null: TenzaOS itself). They describe this device. */
+    var entreesMasquees: Set<String>
+        get() = prefs.getStringSet("tenza_entrees_masquees", null)?.toSet().orEmpty()
+        set(value) = prefs.edit().putStringSet("tenza_entrees_masquees", value).apply()
+
+    var entreesAppli: String?
+        get() = prefs.getString("tenza_entrees_appli", null)
+        set(value) = prefs.edit().putString("tenza_entrees_appli", value).apply()
+
     var highlightAnimation: Boolean
         get() = prefs.getBoolean("app_highlight_animation_enabled", false)
         set(value) = prefs.edit().putBoolean("app_highlight_animation_enabled", value).apply()

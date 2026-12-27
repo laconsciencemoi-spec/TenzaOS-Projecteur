@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
-import android.media.tv.TvContract
 import android.media.tv.TvInputManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -30,6 +29,12 @@ import com.leanbitlab.ltvl.data.Place
 import com.leanbitlab.ltvl.data.Weather
 import com.leanbitlab.ltvl.data.currentTempC
 import com.leanbitlab.ltvl.system.NotificationService
+import com.leanbitlab.ltvl.tenza.Entree
+import com.leanbitlab.ltvl.tenza.EntreeActivity
+import com.leanbitlab.ltvl.tenza.applisVideo
+import com.leanbitlab.ltvl.tenza.entreesUtiles
+import com.leanbitlab.ltvl.tenza.intentionVideo
+import com.leanbitlab.ltvl.tenza.lireEntrees
 import com.leanbitlab.ltvl.system.WeatherReceiver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -62,7 +67,7 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
             if (started && prefs.showNetworkSpeed) left.postDelayed(this, 1000) else ticking = false
         }
     }
-    private var inputList: List<Pair<String, String>> = emptyList() // id to label
+    private var inputList: List<Entree> = emptyList()
     /** The period and its bytes. Null: not loaded yet. No bytes: no usage access. */
     private var usage: Pair<String, Long?>? = null
     private var loading: Job? = null
@@ -166,7 +171,7 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
 
         updateBell()
         showNetwork()
-        show(inputs, if (prefs.showInputs && inputList.isNotEmpty()) "" else null)
+        show(inputs, if (prefs.showInputs && entreesUtiles(inputList, prefs.entreesMasquees).isNotEmpty()) "" else null)
         show(data, if (prefs.showData) dataLabel() else null)
         if (prefs.showNetworkSpeed) {
             if (!ticking) { ticking = true; lastTime = 0L; left.post(tick) }
@@ -177,13 +182,13 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
         }
         loading?.cancel() // an older answer must not replace a newer one
         loading = activity.scope.launch {
-            val list = if (prefs.showInputs) withContext(app.iconDispatcher) { loadInputs() } else emptyList()
+            val list = if (prefs.showInputs) withContext(app.iconDispatcher) { lireEntrees(app) } else emptyList()
             val period = prefs.dataPeriod
             val used = if (prefs.showData) withContext(app.iconDispatcher) { period to dataUsage(period) } else null
             if (list != inputList || used != usage) {
                 inputList = list
                 usage = used
-                show(inputs, if (prefs.showInputs && list.isNotEmpty()) "" else null)
+                show(inputs, if (prefs.showInputs && entreesUtiles(list, prefs.entreesMasquees).isNotEmpty()) "" else null)
                 show(data, if (prefs.showData) dataLabel() else null)
             }
         }
@@ -280,26 +285,18 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
         return (if (unit == 0) "%.0f" else "%.1f").format(value) + " " + listOf("B", "KB", "MB", "GB", "TB")[unit]
     }
 
-    private fun loadInputs(): List<Pair<String, String>> = runCatching {
-        val manager = app.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return emptyList()
-        // Honour Settings > Inputs (API 24+): skip hidden inputs, use the user's custom name.
-        val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-        manager.tvInputList.filter { it.isPassthroughInput && !(modern && it.isHidden(app)) }.map {
-            val custom = if (modern) it.loadCustomLabel(app)?.toString()?.trim() else null
-            it.id to (custom?.takeIf(String::isNotEmpty) ?: it.loadLabel(app)?.toString() ?: it.id)
-        }
-    }.getOrDefault(emptyList())
-
-    private fun showInputs() {
-        val manager = app.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+    private fun showInputs(tout: Boolean = false) {
+        val shown = entreesUtiles(inputList, prefs.entreesMasquees, tout)
+        val rest = entreesUtiles(inputList, prefs.entreesMasquees, true).size - shown.size
+        val entries = shown.map<Entree, Pair<CharSequence, () -> Unit>> { entree -> entree.nom to { ouvrirEntree(activity, entree) } }.toMutableList()
+        if (rest > 0) entries += activity.getString(R.string.input_all, rest) to { showInputs(true) }
         // The input's own icon (HDMI, composite...), if the system gives one.
-        val icons = inputList.map { (id, _) ->
-            runCatching { manager?.getTvInputInfo(id)?.loadIcon(app) }.getOrNull()
-        }
+        val manager = app.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
         val size = (32 * activity.resources.displayMetrics.density).toInt()
-        menu(activity, activity.getString(R.string.inputs),
-            inputList.map { (id, label) -> label as CharSequence to { activity.tryStart(Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id))) } },
-            icons = inputList.indices.map { i -> icons[i]?.constantState?.newDrawable()?.mutate()?.also { it.setBounds(0, 0, size, size) } })
+        menu(activity, activity.getString(R.string.inputs), entries, icons = shown.map { entree ->
+            runCatching { manager?.getTvInputInfo(entree.id)?.loadIcon(app) }.getOrNull()
+                ?.constantState?.newDrawable()?.mutate()?.also { it.setBounds(0, 0, size, size) }
+        })
     }
 
     private fun showNotifications() {
@@ -370,4 +367,11 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
             })
         }
     }
+}
+
+/** With the app chosen in the Atelier, or inside TenzaOS. */
+fun ouvrirEntree(activity: LauncherActivity, entree: Entree) {
+    val chosen = (activity.application as LtvApp).prefs.entreesAppli?.let { name -> applisVideo(activity, entree.id).find { it.composant == name } }
+    val own = EntreeActivity.intention(activity, entree)
+    if (chosen != null) activity.tryStart(intentionVideo(chosen, entree.id), own) else activity.tryStart(own)
 }

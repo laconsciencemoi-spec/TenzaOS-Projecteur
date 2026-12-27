@@ -286,6 +286,47 @@ class TenzaTest {
     }
 
     @Test
+    fun onlyTheUsefulSocketsAreShown() {
+        fun e(id: String, on: Boolean?, parent: String? = null, passthrough: Boolean = true) = com.leanbitlab.ltvl.tenza.Entree(id, id, on, parent, passthrough)
+        fun ids(all: List<com.leanbitlab.ltvl.tenza.Entree>, hidden: Set<String> = emptySet(), every: Boolean = false) = com.leanbitlab.ltvl.tenza.entreesUtiles(all, hidden, every).map { it.id }
+        val box = listOf(e("H1", true), e("H2", false), e("H3", false), e("console", true, "H1"), e("tuner", true, passthrough = false))
+        assertEquals(listOf("H1"), ids(box)) // the console on H1 is not a second socket
+        assertEquals(listOf("H1", "H2", "H3"), ids(box, every = true))
+        assertEquals(listOf("H2", "H3"), ids(box, setOf("H1"))) // nothing left with a device: the rest, rather than an empty list
+        assertEquals(listOf("H1", "H2"), ids(listOf(e("H1", null), e("H2", null)))) // Android does not know
+        assertTrue(com.leanbitlab.ltvl.tenza.nomVideo("com.x.hdmiin/com.x.Main"))
+        assertFalse(com.leanbitlab.ltvl.tenza.nomVideo("com.netflix.ninja/.MainActivity"))
+    }
+
+    @Test
+    fun aSocketThatCannotOpenSaysWhatToDo() {
+        val socket = com.leanbitlab.ltvl.tenza.Entree("a.b/.Hdmi/HW1", "HDMI 1", true)
+        val screen = Robolectric.buildActivity(com.leanbitlab.ltvl.tenza.EntreeActivity::class.java, com.leanbitlab.ltvl.tenza.EntreeActivity.intention(app, socket)).setup().get()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(8))
+        save(screen.window.decorView, "hdmi_aide")
+        val found = ArrayList<View>()
+        screen.window.decorView.findViewsWithText(found, app.getString(R.string.input_hide), View.FIND_VIEWS_WITH_TEXT)
+        found.single().performClick()
+        assertEquals(setOf("a.b/.Hdmi/HW1"), prefs.entreesMasquees)
+        assertTrue(screen.isFinishing)
+    }
+
+    @Test
+    fun theInputsPageOpensInTheAtelier() {
+        app.introVue = true
+        val activity = home()
+        key(activity, KeyEvent.KEYCODE_MENU)
+        click(activity, R.string.status_bar)
+        click(activity, R.string.input_page)
+        wait()
+        save(activity.window.decorView, "atelier_entrees")
+        click(activity, R.string.input_state)
+        wait()
+        save(activity.window.decorView, "atelier_etat_entrees")
+        assertTrue(items(activity).any { label(it) == activity.getString(R.string.input_none) })
+    }
+
+    @Test
     fun theLogoShowsOnceAndLeaves() {
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).create().get()
         val root = activity.findViewById<ViewGroup>(R.id.root)

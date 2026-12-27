@@ -62,6 +62,11 @@ import com.leanbitlab.ltvl.tenza.AMBIANCES
 import com.leanbitlab.ltvl.tenza.alpha
 import com.leanbitlab.ltvl.tenza.inter
 import com.leanbitlab.ltvl.tenza.nomCategorie
+import com.leanbitlab.ltvl.tenza.AppliVideo
+import com.leanbitlab.ltvl.tenza.Entree
+import com.leanbitlab.ltvl.tenza.applisVideo
+import com.leanbitlab.ltvl.tenza.entreesUtiles
+import com.leanbitlab.ltvl.tenza.lireEntrees
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -147,6 +152,9 @@ private val ROW_ICONS = mapOf(
     R.string.tenza_sound_try to R.drawable.ic_row_sound,
     R.string.network_indicator to R.drawable.ic_row_globe,
     R.string.inputs to R.drawable.ic_group_display,
+    R.string.input_page to R.drawable.ic_group_display,
+    R.string.input_open_with to R.drawable.ic_row_play,
+    R.string.input_state to R.drawable.ic_row_info,
     R.string.notification_bell to R.drawable.ic_group_notifications,
     R.string.auto_hide_notification_bell to R.drawable.ic_row_hidden,
     R.string.auto_hide_status_bar to R.drawable.ic_row_hidden,
@@ -410,7 +418,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 sub(R.string.weather)
                 sub(R.string.data_usage)
                 toggle(R.string.network_indicator, prefs.showNetwork) { prefs.showNetwork = it }
-                toggle(R.string.inputs, prefs.showInputs) { prefs.showInputs = it }
+                item(R.string.input_page) { inputsPage() }
                 toggle(R.string.notification_bell, prefs.showNotifications) { prefs.showNotifications = it }
                 if (prefs.showNotifications) toggle(R.string.auto_hide_notification_bell, prefs.autoHideNotifications) { prefs.autoHideNotifications = it }
                 toggle(R.string.auto_hide_status_bar, prefs.autoHideStatusBar) { prefs.autoHideStatusBar = it }
@@ -640,6 +648,46 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             setUpdateStatus(activity.getString(R.string.installing))
             if (!withContext(network) { install(activity, file) }) setUpdateStatus(activity.getString(R.string.install_failed))
         }
+    }
+
+    private var declared: List<Entree> = emptyList()
+    private var players: List<AppliVideo> = emptyList()
+
+    /** Which video sockets to show, and what opens them. */
+    private fun inputsPage() {
+        val title = activity.getString(R.string.input_page)
+        panel(title) {
+            toggle(R.string.inputs, prefs.showInputs) { prefs.showInputs = it }
+            setting(R.string.input_open_with, listOf("" to "TenzaOS") + players.map { it.composant to it.nom }, prefs.entreesAppli.orEmpty()) {
+                prefs.entreesAppli = it.ifEmpty { null }
+            }
+            item(R.string.input_state) { inputsState() }
+            for (entree in entreesUtiles(declared, emptySet(), true)) {
+                val hidden = entree.id in prefs.entreesMasquees
+                button(withValue(entree.nom, activity.getString(if (hidden) R.string.input_hidden else R.string.input_shown))) {
+                    prefs.entreesMasquees = if (hidden) prefs.entreesMasquees - entree.id else prefs.entreesMasquees + entree.id
+                    activity.restyle()
+                    rebuildKeepingFocus()
+                }
+            }
+        }
+        activity.scope.launch {
+            val (inputs, apps) = withContext((activity.application as LtvApp).iconDispatcher) { lireEntrees(activity) to applisVideo(activity) }
+            if (inputs == declared && apps == players) return@launch
+            declared = inputs
+            players = apps
+            if (isOpen && panels.isNotEmpty()) rebuildKeepingFocus()
+        }
+    }
+
+    /** What the box itself declares: the only way to see it without a developer connection. */
+    private fun inputsState() = panel(activity.getString(R.string.input_state)) {
+        note("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}), v${currentVersion()}")
+        if (declared.isEmpty()) note(activity.getString(R.string.input_none))
+        for (e in declared) note("${e.nom} : ${activity.getString(when (e.branchee) { true -> R.string.input_plugged; false -> R.string.input_unplugged; null -> R.string.input_unknown })}\n${e.id}" +
+            (e.parent?.let { "\n< $it" } ?: "") + (if (e.passerelle) "" else "\n(tuner)"))
+        note(activity.getString(R.string.input_apps))
+        note(players.joinToString("\n") { it.composant + if (it.prendAdresse) " *" else "" }.ifEmpty { "-" })
     }
 
     private fun whatsNew() {

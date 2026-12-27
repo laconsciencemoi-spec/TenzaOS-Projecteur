@@ -1,3 +1,3 @@
-- Le son de démarrage est réparé : le logo attend maintenant que son bruitage soit prêt.
-- Le logo et son bruitage reviennent aussi quand le projecteur sort de veille.
-- Atelier > Apparence > Sons > Écouter le démarrage.
+- Entrées HDMI : TenzaOS affiche lui-même l’image, sans appli TV.
+- Seules les prises où un appareil est branché sont proposées ; les autres restent dans « Autres entrées ».
+- Atelier > Barre d’état > HDMI et entrées : masquer une prise en trop, choisir l’appli qui les ouvre, voir l’état des entrées.
