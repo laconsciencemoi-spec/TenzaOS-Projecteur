@@ -144,6 +144,7 @@ private val ROW_ICONS = mapOf(
     R.string.tenza_sounds to R.drawable.ic_row_sound,
     R.string.tenza_sound_volume to R.drawable.ic_row_sound,
     R.string.tenza_sound_start to R.drawable.ic_row_play,
+    R.string.tenza_sound_try to R.drawable.ic_row_sound,
     R.string.network_indicator to R.drawable.ic_row_globe,
     R.string.inputs to R.drawable.ic_group_display,
     R.string.notification_bell to R.drawable.ic_group_notifications,
@@ -384,6 +385,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 if (prefs.sons != "off") {
                     toggle(R.string.key_click, prefs.keyClick) { prefs.keyClick = it }
                     if (prefs.intro) toggle(R.string.tenza_sound_start, prefs.sonDemarrage) { prefs.sonDemarrage = it }
+                    if (prefs.intro && prefs.sonDemarrage) item(R.string.tenza_sound_try) { activity.closeDrawer(); activity.rejouerIntro() }
                 }
             }
             R.string.display_screensaver -> {

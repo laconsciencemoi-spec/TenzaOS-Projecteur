@@ -188,6 +188,7 @@
     <string name="install_failed">The update could not be installed. The current version stays in place.</string>
     <string name="tenza_sounds">Sounds</string>
     <string name="tenza_sound_volume">Sound volume</string>
+    <string name="tenza_sound_try">Play the startup</string>
     <string name="tenza_sound_start">Startup sound</string>
     <string name="sounds_off">Off</string>
     <string name="sounds_soft">Soft</string>

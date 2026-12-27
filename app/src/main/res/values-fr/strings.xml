@@ -187,6 +187,7 @@
     <string name="install_failed">La mise à jour n’a pas pu s’installer. La version actuelle reste en place.</string>
     <string name="tenza_sounds">Sons</string>
     <string name="tenza_sound_volume">Volume des sons</string>
+    <string name="tenza_sound_try">Écouter le démarrage</string>
     <string name="tenza_sound_start">Son au démarrage</string>
     <string name="sounds_off">Coupés</string>
     <string name="sounds_soft">Doux</string>

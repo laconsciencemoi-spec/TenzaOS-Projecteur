@@ -1,8 +1,15 @@
 package com.leanbitlab.ltvl
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.leanbitlab.ltvl.data.LtvDbHelper
 import com.leanbitlab.ltvl.data.PrefsStore
 import com.leanbitlab.ltvl.media.PosterLoader
@@ -22,10 +29,21 @@ class LtvApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Secours.installer(this)
+        ContextCompat.registerReceiver(this, ecran, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    /** The logo shows once per process, not at every return to the home screen. */
+    /** The logo shows when the launcher starts and when the box wakes up, not at every return to the home screen. */
     var introVue = false
+
+    /** Many boxes sleep instead of switching off: the launcher stays in memory and never starts again. */
+    private val ecran = object : BroadcastReceiver() {
+        private val main = Handler(Looper.getMainLooper())
+        private val tropTard = Runnable { introVue = true } // woke up in another app: no logo at a later return home
+        override fun onReceive(context: Context, intent: Intent) {
+            main.removeCallbacks(tropTard)
+            if (intent.action == Intent.ACTION_SCREEN_OFF) introVue = false else main.postDelayed(tropTard, 10_000)
+        }
+    }
 
     @Volatile private var decor: Pair<String, Bitmap>? = null
 

@@ -244,6 +244,48 @@ class TenzaTest {
     }
 
     @Test
+    fun theStartupSoundWaitsForASlowBoxAndComesBackAfterSleep() {
+        val controller = Robolectric.buildActivity(LauncherActivity::class.java).setup().windowFocusChanged(true)
+        val activity = controller.get()
+        val root = activity.findViewById<ViewGroup>(R.id.root)
+        fun intro() = (0 until root.childCount).map(root::getChildAt).filterIsInstance<IntroView>().singleOrNull()
+        val pool = shadowOf(app.sons.pool!!)
+        fun heard() = pool.wasResourcePlayed(Son.DEMARRAGE.res)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(Duration.ofMillis(3000)) // longer than the old limit, and the sound is still not decoded
+        assertFalse(heard())
+        assertEquals(0f, intro()!!.temps)
+        pool.notifyResourceLoaded(Son.DEMARRAGE.res, true)
+        main.idle()
+        assertTrue(heard())
+        main.idleFor(Duration.ofSeconds(4))
+        assertEquals(null, intro())
+
+        fun sleep(wakeInOtherApp: Boolean) {
+            pool.clearPlayed()
+            controller.pause().stop().windowFocusChanged(false)
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            main.idle()
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+            main.idleFor(Duration.ofSeconds(if (wakeInOtherApp) 11 else 0))
+            controller.start().resume().windowFocusChanged(true)
+            main.idleFor(Duration.ofSeconds(8))
+        }
+        sleep(wakeInOtherApp = false)
+        assertTrue(heard())
+        assertEquals(null, intro())
+        sleep(wakeInOtherApp = true)
+        assertFalse(heard())
+        pool.clearPlayed()
+        controller.pause().resume() // an ordinary return home
+        main.idleFor(Duration.ofSeconds(8))
+        assertFalse(heard())
+        activity.rejouerIntro()
+        main.idleFor(Duration.ofSeconds(8))
+        assertTrue(heard())
+    }
+
+    @Test
     fun theLogoShowsOnceAndLeaves() {
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).create().get()
         val root = activity.findViewById<ViewGroup>(R.id.root)
@@ -255,7 +297,7 @@ class TenzaTest {
             save(this, "logo")
         }
         assertEquals(root, view.parent)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(13))
         assertEquals(null, intro())
         val again = Robolectric.buildActivity(LauncherActivity::class.java).setup().get().findViewById<ViewGroup>(R.id.root)
         assertFalse((0 until again.childCount).any { again.getChildAt(it) is IntroView })

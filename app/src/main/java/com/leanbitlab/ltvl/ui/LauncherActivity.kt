@@ -34,6 +34,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.ViewConfiguration
@@ -142,6 +143,42 @@ class LauncherActivity : Activity(), HomeHost {
     }
     private lateinit var statusBar: StatusBar
     private val handler = Handler(Looper.getMainLooper())
+
+    /** The logo, in place but not started: its first image hides the home screen while it loads. */
+    private var intro: IntroView? = null
+    private val lancerIntro = Runnable { lancerIntro() }
+
+    private fun montrerIntro() {
+        if (app.introVue) return
+        app.introVue = true
+        if (app.prefs.intro) rejouerIntro()
+    }
+
+    /** Also for the Atelier, to hear the startup sound again. */
+    fun rejouerIntro() {
+        if (intro != null) return
+        intro = IntroView(this, ambiance(app.prefs.ambianceId)).also {
+            views.root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        // Behind the boot animation nobody would see or hear it: it starts once the window is in front.
+        if (hasWindowFocus()) lancerIntro() else handler.postDelayed(lancerIntro, INTRO_AU_PLUS_TARD_MS)
+    }
+
+    private fun lancerIntro() {
+        handler.removeCallbacks(lancerIntro)
+        val vue = intro ?: return
+        intro = null
+        app.sons.avecDemarrage { vue.jouer() }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && intro != null) {
+            handler.removeCallbacks(lancerIntro)
+            // Just after power on, the sound output of a box is often not awake yet.
+            handler.postDelayed(lancerIntro, if (SystemClock.elapsedRealtime() < 120_000) 1200 else 150)
+        }
+    }
     private val idle = Runnable { startActivity(Intent(this, OledScreensaverActivity::class.java)) }
 
     /** A TV may accept the request and then refuse to run the chosen screensaver: we would still have the focus. */
@@ -167,12 +204,7 @@ class LauncherActivity : Activity(), HomeHost {
         val screen = resources.displayMetrics.heightPixels
         views.root.addView(trafic, 1, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (screen * TraficView.PART).toInt())
             .apply { topMargin = (screen * TraficView.HAUT).toInt() })
-        if (!app.introVue && app.prefs.intro) IntroView(this, ambiance(app.prefs.ambianceId)).let {
-            views.root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            it.jouer()
-            app.sons.jouer(Son.DEMARRAGE)
-        }
-        app.introVue = true
+        montrerIntro()
         // The picker can outlive this process.
         savedInstanceState?.getString("pictureTarget")?.let { pictureTarget = it }
         bannerFor = savedInstanceState?.getString("bannerFor")
@@ -253,6 +285,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     override fun onResume() {
         super.onResume()
+        montrerIntro() // the box woke up
         loadWallpaper()
         render() // icons were dropped while hidden
         observeWatchNext()
@@ -1088,6 +1121,7 @@ class LauncherActivity : Activity(), HomeHost {
     }
 }
 
+private const val INTRO_AU_PLUS_TARD_MS = 5000L
 private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
 const val REQUEST_RESTORE = 1
 const val REQUEST_WATCH = 2
