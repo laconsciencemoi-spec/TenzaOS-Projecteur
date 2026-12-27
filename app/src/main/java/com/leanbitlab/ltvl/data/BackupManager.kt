@@ -72,7 +72,6 @@ private val BOOLEANS = setOf(
     "tenza_decor_anime",
     "tenza_intro",
     "tenza_musique",
-    "tenza_conscience",
     "tenza_son_demarrage",
     "tenza_veilleuse_decor",
     "time_based_wallpaper_enabled",

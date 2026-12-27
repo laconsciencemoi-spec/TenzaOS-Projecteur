@@ -23,7 +23,7 @@ import javax.crypto.spec.PBEKeySpec
 /** What a parent allows an account. Times are minutes after midnight; [nuitDe] is -1 without a bedtime. */
 data class Regles(
     val actif: Boolean = false, val permises: Set<String> = emptySet(), val minutes: Int = 0,
-    val nuitDe: Int = -1, val nuitA: Int = 7 * 60, val hdmi: Boolean = true, val conscience: Boolean = true,
+    val nuitDe: Int = -1, val nuitA: Int = 7 * 60, val hdmi: Boolean = true,
 )
 
 class Compte(val id: String, val nom: String, val admin: Boolean, val protege: Boolean, val secours: Boolean, val regles: Regles)
@@ -59,7 +59,7 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
     private fun compte(o: JSONObject) = Compte(o.getString("id"), o.getString("nom"), o.optBoolean("admin"), o.has("mot"), o.has("secours"), (o.optJSONObject("regles") ?: JSONObject()).run {
         val apps = optJSONArray("permises") ?: JSONArray()
         Regles(optBoolean("actif"), (0 until apps.length()).mapTo(HashSet()) { apps.getString(it) }, optInt("minutes"), optInt("nuitDe", -1), optInt("nuitA", 7 * 60),
-            optBoolean("hdmi", true), optBoolean("conscience", true))
+            optBoolean("hdmi", true))
     })
 
     // --- Who is here
@@ -192,7 +192,7 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
         val o = brut(id) ?: return
         val r = change(compte(o).regles)
         o.put("regles", JSONObject().put("actif", r.actif).put("permises", JSONArray(r.permises.sorted())).put("minutes", r.minutes)
-            .put("nuitDe", r.nuitDe).put("nuitA", r.nuitA).put("hdmi", r.hdmi).put("conscience", r.conscience))
+            .put("nuitDe", r.nuitDe).put("nuitA", r.nuitA).put("hdmi", r.hdmi))
         ecrire()
     }
 

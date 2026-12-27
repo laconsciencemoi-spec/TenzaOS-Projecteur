@@ -30,7 +30,6 @@ import com.leanbitlab.ltvl.data.Weather
 import com.leanbitlab.ltvl.data.currentTempC
 import com.leanbitlab.ltvl.system.NotificationService
 import com.leanbitlab.ltvl.tenza.Entree
-import com.leanbitlab.ltvl.tenza.ConscienceActivity
 import com.leanbitlab.ltvl.tenza.EntreeActivity
 import com.leanbitlab.ltvl.tenza.LecteurActivity
 import com.leanbitlab.ltvl.tenza.Morceau
@@ -57,10 +56,6 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
         maxWidth = (300 * resources.displayMetrics.density).toInt()
         isSingleLine = true
         ellipsize = android.text.TextUtils.TruncateAt.END
-    }
-    private val conscience = chip(R.drawable.ic_status_conscience, R.string.conscience) {
-        val open = { activity.tryStart(Intent(activity, ConscienceActivity::class.java)); Unit }
-        if (app.comptes.compte?.regles?.conscience != false) open() else activity.avecParent(open)
     }
     private val musique: Musique = Musique(app) { if (started) showMusic(currentMusic()) }
     private val bell = chip(R.drawable.ic_status_bell, R.string.notification_bell) { activity.avecParent { showNotifications() } }
@@ -109,7 +104,7 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
 
     init {
         // As in the Flutter app: settings and status icons on the left, weather beside the clock on the right.
-        listOf(settings, conscience, inputs, bell, network, data, speed, music).forEach { left.addView(it, params()) }
+        listOf(settings, inputs, bell, network, data, speed, music).forEach { left.addView(it, params()) }
         right.addView(weather, 0, params())
         settings.visibility = android.view.View.VISIBLE
     }
@@ -174,7 +169,7 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
 
     /** After a preference or a system state changed. */
     fun refresh() {
-        listOf(settings, conscience, weather, inputs, bell, network, data, speed, music, clock).forEach { it.decorate() }
+        listOf(settings, weather, inputs, bell, network, data, speed, music, clock).forEach { it.decorate() }
         // Below a big clock the small one comes and goes, so the weather takes the corner and stays there.
         val at = if (prefs.appsAtBottom) 1 else 0
         if (right.indexOfChild(weather) != at) {
@@ -187,7 +182,6 @@ class StatusBar(private val activity: LauncherActivity, private val left: Linear
 
         updateBell()
         showMusic(currentMusic())
-        show(conscience, if (prefs.showConscience) "" else null)
         showNetwork()
         show(inputs, if (prefs.showInputs && entreesUtiles(inputList, prefs.entreesMasquees).isNotEmpty()) "" else null)
         show(data, if (prefs.showData) dataLabel() else null)

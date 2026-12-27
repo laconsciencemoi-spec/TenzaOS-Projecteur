@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.net.Uri
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
@@ -28,6 +29,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.leanbitlab.ltvl.system.LauncherAccessibilityService
+import com.leanbitlab.ltvl.system.accesUsage
+import com.leanbitlab.ltvl.system.estAccueil
+import com.leanbitlab.ltvl.system.peutRevenir
 import com.leanbitlab.ltvl.LtvApp
 import com.leanbitlab.ltvl.data.searchPlaces
 import com.leanbitlab.ltvl.R
@@ -64,8 +68,6 @@ import com.leanbitlab.ltvl.tenza.inter
 import com.leanbitlab.ltvl.tenza.nomCategorie
 import com.leanbitlab.ltvl.tenza.AppliVideo
 import com.leanbitlab.ltvl.tenza.Compte
-import com.leanbitlab.ltvl.tenza.Conscience
-import com.leanbitlab.ltvl.tenza.ConscienceActivity
 import com.leanbitlab.ltvl.tenza.Entree
 import com.leanbitlab.ltvl.tenza.SeuilActivity
 import com.leanbitlab.ltvl.tenza.applisVideo
@@ -97,7 +99,6 @@ internal val SUBPAGES = mapOf(
     R.string.continue_watching_options to R.string.all_apps,
     R.string.focus_animations to R.string.appearance,
     R.string.tenza_sounds to R.string.appearance,
-    R.string.conscience to R.string.system,
     R.string.time_heading to R.string.status_bar,
     R.string.weather to R.string.status_bar,
     R.string.data_usage to R.string.status_bar,
@@ -160,11 +161,8 @@ private val ROW_ICONS = mapOf(
     R.string.inputs to R.drawable.ic_group_display,
     R.string.input_page to R.drawable.ic_group_display,
     R.string.music to R.drawable.ic_row_sound,
-    R.string.conscience to R.drawable.ic_row_accent,
-    R.string.conscience_show to R.drawable.ic_row_accent,
-    R.string.conscience_open to R.drawable.ic_row_play,
-    R.string.conscience_key to R.drawable.ic_row_edit,
     R.string.account_create to R.drawable.ic_row_add,
+    R.string.lock_start to R.drawable.ic_group_accounts,
     R.string.account_password to R.drawable.ic_row_edit,
     R.string.account_rescue to R.drawable.ic_row_refresh,
     R.string.account_leave to R.drawable.ic_row_power,
@@ -178,7 +176,6 @@ private val ROW_ICONS = mapOf(
     R.string.parental_night to R.drawable.ic_row_moon,
     R.string.parental_morning to R.drawable.ic_row_sun,
     R.string.parental_hdmi to R.drawable.ic_group_display,
-    R.string.parental_conscience to R.drawable.ic_row_accent,
     R.string.parental_watch to R.drawable.ic_row_check,
     R.string.music_open to R.drawable.ic_row_play,
     R.string.input_open_with to R.drawable.ic_row_play,
@@ -508,27 +505,15 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 }
                 setting(R.string.back_action, listOf("" to R.string.back_nothing, "CLOCK" to R.string.back_clock, "SCREENSAVER" to R.string.back_screensaver)
                     .map { (v, l) -> v to activity.getString(l) }, prefs.backAction) { prefs.backAction = it }
-                switchRow(R.string.set_default_launcher, isDefaultLauncher()) {
-                    // Only Android can change it. Some TVs miss the first screen or the first two.
-                    activity.tryStart(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
-                }
+                accueilRow()
                 switchRow(R.string.home_fix, homeFixOn()) { openHomeFix() }
                 toggle(R.string.start_on_boot, prefs.startOnBoot) { prefs.startOnBoot = it }
                 if (prefs.startOnBoot && bootBlocked()) hint(R.string.start_on_boot_hint)
                 item(R.string.check_updates, value = "v${currentVersion()}") { checkUpdates() }
-                sub(R.string.conscience)
                 item(R.string.android_settings) { activity.tryStart(Intent(Settings.ACTION_SETTINGS)) }
                 item(R.string.about) { about() }
             }
             R.string.accounts -> comptesPage()
-            R.string.conscience -> {
-                val conscience = (activity.application as LtvApp).conscience
-                toggle(R.string.conscience_show, prefs.showConscience) { prefs.showConscience = it }
-                item(R.string.conscience_open) { activity.tryStart(Intent(activity, ConscienceActivity::class.java)) }
-                // The key is never shown again: typing another one replaces it, an empty one removes it.
-                item(R.string.conscience_key, value = activity.getString(if (conscience.cle == null) R.string.not_set else R.string.conscience_key_set)) { conscienceKey(conscience) }
-                hint(R.string.conscience_key_text)
-            }
             R.string.backup_restore -> {
                 item(R.string.export_backup) { export() }
                 item(R.string.restore_backup) { activity.pickBackup() }
@@ -549,11 +534,14 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
     }
 
     /** Android 10 and later let nothing open from the background, except for the home app or with the Home fix. */
-    private fun bootBlocked() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !homeFixOn() && !isDefaultLauncher()
+    private fun bootBlocked() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !homeFixOn() && !peutRevenir(activity)
 
-    private fun isDefaultLauncher() =
-        activity.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName == activity.packageName
+    private fun isDefaultLauncher() = estAccueil(activity)
+
+    private fun accueilRow() = switchRow(R.string.set_default_launcher, isDefaultLauncher()) {
+        // Only Android can change it. Some TVs miss the first screen or the first two.
+        activity.tryStart(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+    }
 
     private fun homeFixOn() = (activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager)
         .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
@@ -1087,22 +1075,6 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         button(activity.getString(R.string.open)) { activity.tryStart(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
     }
 
-    private fun conscienceKey(conscience: Conscience) = panel(activity.getString(R.string.conscience_key)) {
-        val input = EditText(activity).apply {
-            id = View.generateViewId()
-            hint = activity.getString(R.string.conscience_key)
-            setHintTextColor(0xB3FFFFFF.toInt())
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.WHITE)
-            background = focusBackground()
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, pad / 2)
-        }
-        items.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        item(android.R.string.ok) { conscience.cle = input.text.toString(); closeTop() }
-        item(android.R.string.cancel) { closeTop() }
-    }
-
     // --- Accounts and parental control
 
     private val comptes get() = (activity.application as LtvApp).comptes
@@ -1112,7 +1084,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
     private fun comptesPage() {
         if (!comptes.existent) {
             note(activity.getString(R.string.accounts_none))
-            item(R.string.account_create) { seuil(SeuilActivity.NOUVEAU) }
+            item(R.string.lock_start) { seuil(SeuilActivity.NOUVEAU) }
             return
         }
         val me = comptes.compte
@@ -1127,6 +1099,11 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             item(R.string.account_rescue) { seuil(SeuilActivity.SECOURS, me.id) }
         }
         item(R.string.account_leave, value = me?.nom) { activity.closeDrawer(); comptes.fermer(); activity.verrouillerMaintenant() }
+        hint(R.string.lock_start_on)
+        if (!isDefaultLauncher()) { // or the projector starts on another home screen, without a password
+            accueilRow()
+            hint(R.string.lock_start_home)
+        }
         if (!comptes.gere) return
         item(R.string.locked_apps, value = "${activity.layout.apps.count { it.packageName in comptes.verrouillees }}") { verrouilleesPage() }
         if (comptes.verrouillees.isNotEmpty() || comptes.liste.any { it.regles.actif }) surveillance()
@@ -1137,10 +1114,16 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
 
     private fun roleDe(c: Compte) = activity.getString(if (c.admin) R.string.role_admin else if (c.regles.actif) R.string.role_child else R.string.role_player)
 
-    /** Without the service TenzaOS cannot close an app that is already open. */
+    /** Without one of the two ways TenzaOS cannot close an app that is already open. */
     private fun surveillance() {
-        switchRow(R.string.parental_watch, homeFixOn()) { openHomeFix() }
-        if (!homeFixOn()) hint(R.string.parental_watch_text)
+        val usage = accesUsage(activity)
+        val on = homeFixOn() || usage && peutRevenir(activity)
+        val own = Uri.fromParts("package", activity.packageName, null)
+        switchRow(R.string.parental_watch, on) {
+            if (usage && !on) activity.tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, own), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS))
+            else activity.tryStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        }
+        if (!on) hint(if (usage) R.string.parental_watch_over else R.string.parental_watch_text)
     }
 
     private fun heure(minute: Int) = "%d:%02d".format(minute / 60, minute % 60)
@@ -1158,7 +1141,6 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             setting(R.string.parental_night, (listOf(-1) + (18 * 60..23 * 60 step 30)).map { "$it" to if (it < 0) never else heure(it) }, "${r.nuitDe}") { v -> comptes.changerRegles(id) { it.copy(nuitDe = v.toInt()) } }
             if (r.nuitDe >= 0) setting(R.string.parental_morning, (5 * 60..11 * 60 step 30).map { "$it" to heure(it) }, "${r.nuitA}") { v -> comptes.changerRegles(id) { it.copy(nuitA = v.toInt()) } }
             toggle(R.string.parental_hdmi, r.hdmi) { on -> comptes.changerRegles(id) { it.copy(hdmi = on) } }
-            toggle(R.string.parental_conscience, r.conscience) { on -> comptes.changerRegles(id) { it.copy(conscience = on) } }
             surveillance()
         }
         item(R.string.account_reset) { comptes.effacerMotDePasse(id); toast(activity.getString(R.string.account_reset_done)) }

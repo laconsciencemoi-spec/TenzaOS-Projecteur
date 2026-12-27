@@ -1,3 +1,3 @@
-- Lecteur de musique : la chanson en cours s’affiche en haut de l’accueil. Ouvre-la pour voir la pochette et changer de morceau.
-- Comptes avec mot de passe, et contrôle parental : applis autorisées, temps par jour, heure du coucher, mot de passe sur les applis de ton choix. Atelier > Comptes et contrôle parental.
-- Conscience, l’IA du jeu Roblox, habite maintenant ici : le cercle en haut de l’accueil.
+- Fermer les applis bloquées : nouvelle méthode, sans le service d’accessibilité qu’Android refuse. Atelier > Comptes et contrôle parental.
+- Mot de passe à l’allumage : un bouton clair dans la même page, et un avertissement si le projecteur s’allume sur un autre accueil.
+- Conscience est retirée de TenzaOS.

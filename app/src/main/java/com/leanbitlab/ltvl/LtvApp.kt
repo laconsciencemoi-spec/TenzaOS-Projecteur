@@ -1,5 +1,6 @@
 package com.leanbitlab.ltvl
 
+import android.app.Activity
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
@@ -7,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -21,7 +23,6 @@ import com.leanbitlab.ltvl.system.AppRepository
 import com.leanbitlab.ltvl.tenza.Ambiance
 import com.leanbitlab.ltvl.system.accueillir
 import com.leanbitlab.ltvl.tenza.Comptes
-import com.leanbitlab.ltvl.tenza.Conscience
 import com.leanbitlab.ltvl.tenza.Decor
 import com.leanbitlab.ltvl.tenza.Secours
 import com.leanbitlab.ltvl.tenza.Sons
@@ -32,7 +33,23 @@ class LtvApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Secours.installer(this)
+        registerActivityLifecycleCallbacks(ecrans)
+        getSharedPreferences("tenza_conscience", MODE_PRIVATE).edit().clear().apply() // 1.5.0 could keep a Gemini key there
         ContextCompat.registerReceiver(this, ecran, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    /** One of our own screens is in front. */
+    var devant = false
+        private set
+    private val ecrans = object : ActivityLifecycleCallbacks {
+        private var resumed: Activity? = null
+        override fun onActivityResumed(activity: Activity) { resumed = activity; devant = true }
+        override fun onActivityPaused(activity: Activity) { if (resumed === activity) { resumed = null; devant = false } }
+        override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     /** The logo shows when the launcher starts and when the box wakes up, not at every return to the home screen. */
@@ -72,7 +89,6 @@ class LtvApp : Application() {
 
     val prefs by lazy { PrefsStore(this) }
     val comptes by lazy { Comptes(this).also { it.auVerrou = { accueillir(this) } } }
-    val conscience by lazy { Conscience(this) }
     val sons by lazy { Sons(this, prefs) }
     val apps by lazy { AppRepository(this, db) { icons.remove(it); iconLoader.forget(it) } }
     val icons by lazy { IconDiskCache(cacheDir) }

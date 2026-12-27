@@ -1,5 +1,6 @@
 package com.leanbitlab.ltvl.system
 
+import android.os.Build
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import com.leanbitlab.ltvl.data.PrefsStore
@@ -22,7 +23,7 @@ class NotificationService : NotificationListenerService() {
         fun active(prefs: PrefsStore): List<StatusBarNotification> = runCatching {
             val blocked = prefs.blockedNotificationPackages
             instance?.activeNotifications?.filter {
-                it.packageName !in blocked && (it.isClearable || !prefs.hidePersistentNotifications) &&
+                it.packageName !in blocked && !(Build.VERSION.SDK_INT >= 26 && it.notification.channelId == Garde.CANAL) && (it.isClearable || !prefs.hidePersistentNotifications) &&
                     // Group summaries repeat their children, and media players are not alerts.
                     it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
                     it.notification.category != Notification.CATEGORY_TRANSPORT

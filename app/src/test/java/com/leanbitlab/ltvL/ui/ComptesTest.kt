@@ -16,16 +16,12 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.EditText
 import com.leanbitlab.ltvl.LtvApp
 import com.leanbitlab.ltvl.R
+import com.leanbitlab.ltvl.system.Garde
 import com.leanbitlab.ltvl.system.LauncherAccessibilityService
-import com.leanbitlab.ltvl.tenza.Alentour
 import com.leanbitlab.ltvl.tenza.Comptes
-import com.leanbitlab.ltvl.tenza.ConscienceActivity
-import com.leanbitlab.ltvl.tenza.Conscience
-import com.leanbitlab.ltvl.tenza.Ordre
 import com.leanbitlab.ltvl.tenza.Refus
 import com.leanbitlab.ltvl.tenza.Regles
 import com.leanbitlab.ltvl.tenza.SeuilActivity
-import com.leanbitlab.ltvl.tenza.calculer
 import com.leanbitlab.ltvl.tenza.refus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Duration
 
-/** Accounts, parental control and Conscience. The screens are also written to app/build/rendu. */
+/** Accounts and parental control. The screens are also written to app/build/rendu. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LtvApp::class, qualifiers = "fr-w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -276,6 +272,45 @@ class ComptesTest {
         assertNull(comptes.refusDe(child))
     }
 
+    /** The way without the accessibility service: usage access tells which app is in front. */
+    @Test
+    fun theGuardClosesABlockedApp() {
+        install("demo.a", "Dessins")
+        install("demo.b", "Interdite")
+        val usage = shadowOf(app.getSystemService(android.content.Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager)
+        val ops = shadowOf(app.getSystemService(android.content.Context.APP_OPS_SERVICE) as android.app.AppOpsManager)
+        fun allow(mode: Int) = ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), app.packageName, mode)
+        val (_, child) = family()
+        comptes.ouvrir(child)
+        allow(android.app.AppOpsManager.MODE_IGNORED)
+        Garde.ajuster(app)
+        assertNull(shadowOf(app).nextStartedService) // not allowed yet
+        allow(android.app.AppOpsManager.MODE_ALLOWED)
+        Garde.ajuster(app)
+        assertNotNull(shadowOf(app).nextStartedService)
+        val guard = Robolectric.buildService(Garde::class.java).create().startCommand(0, 1)
+        fun front(name: String): Intent? {
+            @Suppress("DEPRECATION")
+            usage.addEvent(name, System.currentTimeMillis(), android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100))
+            return shadowOf(app).nextStartedActivity.also { while (shadowOf(app).nextStartedActivity != null) Unit }
+        }
+        assertNull(front("demo.a"))
+        assertEquals(LauncherActivity::class.java.name, front("demo.b")?.component?.className)
+        comptes.passe = true // a parent typed the password
+        assertNull(front("demo.b"))
+        comptes.passe = false
+        val own = Robolectric.buildActivity(SeuilActivity::class.java, SeuilActivity.intention(app, SeuilActivity.DEMANDE)).setup()
+        assertNull(front("demo.b")) // our own screen is in front
+        own.pause()
+        assertNotNull(front("demo.b"))
+        comptes.fermer()
+        assertNotNull(front("demo.a")) // woke up inside an app: the login comes first
+        comptes.toutSupprimer()
+        assertNull(front("demo.b"))
+        assertTrue(shadowOf(guard.get()).isStoppedBySelf)
+    }
+
     @Test
     fun theAtelierShowsAccountsAndRules() {
         app.introVue = true
@@ -297,53 +332,5 @@ class ComptesTest {
         assertTrue(drawer.shown("Dessins").single().isSelected)
         drawer.press("Interdite")
         assertTrue("demo.b" in comptes.liste.last().regles.permises)
-    }
-
-    @Test
-    fun conscienceAnswersWithoutANetwork() {
-        val c = Conscience(app)
-        val around = Alentour(listOf("YouTube" to "yt", "YouTube Kids" to "kids", "Dessins" to "demo.a"), "12 °C", "Titre · Artiste")
-        fun ask(q: String) = c.commande(q, around)
-        assertEquals("yt", ask("Ouvre YouTube")!!.appli)
-        assertEquals("kids", ask("ouvre-moi YouTube Kids stp")!!.appli)
-        assertNull(ask("Ouvre Netflix")!!.appli)
-        assertEquals(Ordre.PAUSE, ask("Mets pause")!!.ordre)
-        assertEquals(Ordre.SUIVANT, ask("chanson suivante")!!.ordre)
-        assertTrue(ask("C'est quoi cette chanson ?")!!.texte.contains("Artiste"))
-        assertTrue(ask("Quelle est la capitale de la Suède ?")!!.texte.contains("Stockholm"))
-        assertTrue(ask("Quel temps fait-il ?")!!.texte.contains("12"))
-        assertNull(ask("Qui a peint la Joconde ?")) // for Wikipedia or Gemini
-        ask("Une devinette")
-        assertFalse(ask("réponse")!!.texte.contains("devinette"))
-        val gemini = """{"candidates":[{"content":{"parts":[{"text":"{\"say\":\"Tout de suite !\",\"command\":\"ouvre Dessins\"}"}]}}]}"""
-        assertEquals("demo.a", c.lire(gemini, around)!!.appli)
-        assertNull(c.lire("pas du JSON", around))
-    }
-
-    @Test
-    fun conscienceDoesSums() {
-        assertEquals("Ça fait 80.", calculer("Combien font 20 fois 4 ?"))
-        assertEquals("Ça fait 8.", calculer("2^3"))
-        assertEquals("Ça fait 30.", calculer("20% de 150"))
-        assertEquals("Ça fait 0,3.", calculer("0,1 + 0,2"))
-        assertEquals("Ça fait 14.", calculer("2 + 3 x 4"))
-        assertEquals("Ça fait 12.", calculer("racine carrée de 144"))
-        assertEquals("Je ne peux pas diviser par zéro.", calculer("5 / 0"))
-        assertNull(calculer("Qui est Napoléon ?"))
-        assertNull(calculer("la seconde guerre 39-"))
-        assertNull(calculer("2027"))
-    }
-
-    @Test
-    fun conscienceShowsHerAnswer() {
-        org.robolectric.shadows.ShadowInstrumentation.getInstrumentation().setInTouchMode(false) // a remote, not a finger
-        val screen = Robolectric.buildActivity(ConscienceActivity::class.java).setup().get()
-        val view = screen.window.decorView
-        wait { view.findFocus() != null }
-        assertTrue(view.findFocus() is android.widget.TextView && view.findFocus() !is EditText)
-        view.press("Une anecdote")
-        wait { view.shown("Toi : Une anecdote").isNotEmpty() && view.shown("…").isEmpty() }
-        assertTrue(view.shown("…").isEmpty())
-        save(view, "conscience")
     }
 }

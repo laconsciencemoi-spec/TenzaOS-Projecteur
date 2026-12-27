@@ -29,6 +29,7 @@ import android.provider.Settings
 import android.content.pm.PackageManager
 import androidx.annotation.RequiresApi
 import com.leanbitlab.ltvl.data.WATCH_PERMISSION
+import com.leanbitlab.ltvl.system.Garde
 import com.leanbitlab.ltvl.system.WeatherReceiver
 import android.os.Build
 import android.os.Bundle
@@ -336,6 +337,7 @@ class LauncherActivity : Activity(), HomeHost {
         passeUtilise = false
         montrerIntro() // the box woke up
         verrouiller()
+        Garde.ajuster(this)
         loadWallpaper()
         render() // icons were dropped while hidden
         observeWatchNext()
