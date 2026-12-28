@@ -183,6 +183,7 @@
     <string name="update_title">New version of TenzaOS</string>
     <string name="update_now">Update</string>
     <string name="update_later">Later</string>
+    <string name="update_notify">New version notification</string>
     <string name="update_keeps">Your settings are kept.</string>
     <string name="installing">Installing… TenzaOS will start again by itself.</string>
     <string name="install_failed">The update could not be installed. The current version stays in place.</string>
@@ -239,7 +240,7 @@
     <string name="account_delete_yes">Yes, delete %s</string>
     <string name="account_reset">Forgotten password: reset it</string>
     <string name="account_reset_done">A new password will be chosen at the next login.</string>
-    <string name="account_admin_text">The administrator has no limits and cannot be deleted.</string>
+    <string name="account_admin_text">The administrator can open every app and cannot be deleted. When time is up, the password gives 30 more minutes.</string>
     <string name="account_only_admin">Only %s can change the accounts.</string>
     <string name="account_enter">Enter</string>
     <string name="account_back">Back</string>
@@ -260,7 +261,13 @@
     <string name="password_is_name">Your name is too easy to guess.</string>
     <string name="password_same_key">Always the same key is too easy to guess.</string>
     <string name="password_wrong">Wrong password.</string>
-    <string name="password_wait">Too many tries. Wait %d seconds.</string>
+    <string name="password_blocked">Account blocked after 5 mistakes. Try again in %d min, or use your rescue code.</string>
+    <plurals name="password_left">
+        <item quantity="one">%d try left before the block.</item>
+        <item quantity="other">%d tries left before the block.</item>
+    </plurals>
+    <string name="role_blocked">Blocked</string>
+    <string name="account_unblock">Unblock this account</string>
     <string name="password_forgotten">Forgotten password</string>
     <string name="rescue_code">Rescue code</string>
     <string name="rescue_type">Type the code you wrote down.</string>
@@ -274,6 +281,7 @@
     <string name="time_over">Time is up for today</string>
     <string name="time_night">It is time to sleep</string>
     <string name="time_ask">A parent can give 30 more minutes.</string>
+    <string name="time_ask_self">Your password gives you 30 more minutes.</string>
     <string name="time_more">30 more minutes</string>
     <string name="app_blocked">This app is blocked for your account.</string>
     <string name="parental">Parental control</string>

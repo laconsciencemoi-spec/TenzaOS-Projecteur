@@ -182,6 +182,7 @@
     <string name="update_title">Nouvelle version de TenzaOS</string>
     <string name="update_now">Mettre à jour</string>
     <string name="update_later">Plus tard</string>
+    <string name="update_notify">Notification de nouvelle version</string>
     <string name="update_keeps">Tes réglages sont gardés.</string>
     <string name="installing">Installation… TenzaOS va redémarrer tout seul.</string>
     <string name="install_failed">La mise à jour n’a pas pu s’installer. La version actuelle reste en place.</string>
@@ -238,7 +239,7 @@
     <string name="account_delete_yes">Oui, supprimer %s</string>
     <string name="account_reset">Mot de passe oublié : le réinitialiser</string>
     <string name="account_reset_done">Un nouveau mot de passe sera choisi à la prochaine connexion.</string>
-    <string name="account_admin_text">L’administrateur n’a pas de limites et ne peut pas être supprimé.</string>
+    <string name="account_admin_text">L’administrateur peut ouvrir toutes les applis et ne peut pas être supprimé. Quand son temps est fini, son mot de passe lui redonne 30 minutes.</string>
     <string name="account_only_admin">Seul le compte %s peut changer les comptes.</string>
     <string name="account_enter">Entrer</string>
     <string name="account_back">Retour</string>
@@ -259,7 +260,13 @@
     <string name="password_is_name">Ton pseudo est trop facile à deviner.</string>
     <string name="password_same_key">Toujours la même touche, c’est trop facile à deviner.</string>
     <string name="password_wrong">Ce n’est pas le bon mot de passe.</string>
-    <string name="password_wait">Trop d’essais. Attends %d secondes.</string>
+    <string name="password_blocked">Compte bloqué après 5 erreurs. Réessaie dans %d min, ou utilise ton code de secours.</string>
+    <plurals name="password_left">
+        <item quantity="one">Encore %d essai avant le blocage.</item>
+        <item quantity="other">Encore %d essais avant le blocage.</item>
+    </plurals>
+    <string name="role_blocked">Bloqué</string>
+    <string name="account_unblock">Débloquer ce compte</string>
     <string name="password_forgotten">Mot de passe oublié</string>
     <string name="rescue_code">Code de secours</string>
     <string name="rescue_type">Tape le code que tu as noté sur un papier.</string>
@@ -273,6 +280,7 @@
     <string name="time_over">C’est fini pour aujourd’hui</string>
     <string name="time_night">C’est l’heure de dormir</string>
     <string name="time_ask">Un parent peut donner 30 minutes de plus.</string>
+    <string name="time_ask_self">Ton mot de passe te redonne 30 minutes.</string>
     <string name="time_more">30 minutes de plus</string>
     <string name="app_blocked">Cette appli est bloquée pour ton compte.</string>
     <string name="parental">Contrôle parental</string>

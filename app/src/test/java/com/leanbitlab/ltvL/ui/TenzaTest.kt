@@ -432,6 +432,28 @@ class TenzaTest {
         Secours.noter(app)
         assertFalse(Secours.actif(app))
     }
+
+    @Test
+    fun aNewVersionIsToldOnce() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as LtvApp
+        val shown = org.robolectric.Shadows.shadowOf(app.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+        fun tell(version: String) = com.leanbitlab.ltvl.system.annoncerVersion(app, com.leanbitlab.ltvl.system.Release(version, "https://localhost/none.apk"))
+        org.junit.Assert.assertFalse(tell("1.0.0")) // older than this one
+        app.prefs.updateLater = "9.0.0"
+        org.junit.Assert.assertFalse(tell("9.0.0"))
+        org.junit.Assert.assertTrue(tell("9.1.0"))
+        org.junit.Assert.assertFalse(tell("9.1.0"))
+        val note = shown.allNotifications.single()
+        assertEquals("La version 9.1.0 est disponible.", note.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        val open = org.robolectric.Shadows.shadowOf(note.contentIntent).savedIntent
+        app.prefs.updateChecked = 5
+        org.robolectric.Robolectric.buildActivity(LauncherActivity::class.java, open).create()
+        assertEquals(0, app.prefs.updateChecked) // asked again at once, also if put off
+        assertEquals(null, app.prefs.updateLater)
+        val jobs = app.getSystemService(android.content.Context.JOB_SCHEDULER_SERVICE) as android.app.job.JobScheduler
+        repeat(2) { com.leanbitlab.ltvl.system.planifierAnnonce(app) }
+        assertEquals(1, jobs.allPendingJobs.size)
+    }
 }
 
 private const val BANNER = 77

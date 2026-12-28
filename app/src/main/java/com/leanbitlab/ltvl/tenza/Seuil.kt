@@ -98,7 +98,7 @@ class SeuilActivity : PageActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, dp(76), top = 0)
         ajouter(texte(c.nom, 18f, weight = 600, lines = 1), top = 12)
-        ajouter(texte(getString(when { !c.protege -> R.string.password_to_make; c.admin -> R.string.role_admin; c.regles.actif -> R.string.role_child; else -> R.string.role_player }), 13f, a.texte2, lines = 1), top = 2)
+        ajouter(texte(getString(when { comptes.attente(c.id) > 0 -> R.string.role_blocked; !c.protege -> R.string.password_to_make; c.admin -> R.string.role_admin; c.regles.actif -> R.string.role_child; else -> R.string.role_player }), 13f, a.texte2, lines = 1), top = 2)
         contentDescription = c.nom
         setOnClickListener { choisir(c) }
     }
@@ -117,7 +117,7 @@ class SeuilActivity : PageActivity() {
 
     /** Time is up or it is night: only a parent can open it, for half an hour. */
     private fun tropTard(id: String, why: Refus) {
-        page(raison(why), getString(R.string.time_ask), ::qui)
+        page(raison(why), getString(if (comptes.trouver(id)?.admin == true) R.string.time_ask_self else R.string.time_ask), ::qui)
         rangee(R.string.time_more to { comptes.admin?.let { boss -> motDePasse(boss, getString(R.string.parent_password, boss.nom), null, ::qui) { comptes.prolonger(id); entrer(id) } } }, R.string.account_back to ::qui)
         focusBouton()
     }
@@ -133,16 +133,18 @@ class SeuilActivity : PageActivity() {
             if (typed.isEmpty()) return
             if (comptes.verifier(c.id, typed)) return suite()
             field.text.clear()
-            val wait = comptes.attente(c.id)
-            error.dire(if (wait > 0) getString(R.string.password_wait, (wait + 999) / 1000) else getString(R.string.password_wrong))
+            error.dire(if (comptes.attente(c.id) > 0) bloque(c.id) else getString(R.string.password_wrong) + " " + resources.getQuantityString(R.plurals.password_left, comptes.essais(c.id), comptes.essais(c.id)))
             field.requestFocus()
         }
         field = champ(getString(R.string.password), true, ::essayer)
         colonne.ajouter(field, dp(420), top = 22)
         error = erreur()
+        if (comptes.attente(c.id) > 0) error.dire(bloque(c.id))
         rangee(R.string.account_enter to ::essayer, R.string.password_forgotten to { oublie(c, back, title, text, suite) }, R.string.account_back to ::retour)
         field.requestFocus()
     }
+
+    private fun bloque(id: String, secours: Boolean = false) = getString(R.string.password_blocked, (comptes.attente(id, secours) + 59_999) / 60_000)
 
     private fun oublie(c: Compte, back: (() -> Unit)?, title: String, text: String?, suite: () -> Unit) {
         val again = { motDePasse(c, title, text, back, suite) }
@@ -157,8 +159,7 @@ class SeuilActivity : PageActivity() {
         fun essayer() {
             // The code worked once: another one is given with the new password.
             if (comptes.verifierSecours(c.id, field.text.toString())) return nouveauMot(c.id, again, true, suite)
-            val wait = comptes.attente(c.id)
-            error.dire(if (wait > 0) getString(R.string.password_wait, (wait + 999) / 1000) else getString(R.string.rescue_wrong))
+            error.dire(if (comptes.attente(c.id, true) > 0) bloque(c.id, true) else getString(R.string.rescue_wrong))
         }
         field = champ(getString(R.string.rescue_code), false, ::essayer)
         colonne.ajouter(field, dp(420), top = 22)

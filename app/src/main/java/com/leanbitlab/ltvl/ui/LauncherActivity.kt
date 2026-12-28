@@ -7,6 +7,7 @@ import com.leanbitlab.ltvl.data.visiblePrograms
 import com.leanbitlab.ltvl.data.queryWatchNext
 import com.leanbitlab.ltvl.data.canReadWatchNext
 import com.leanbitlab.ltvl.data.WatchProgram
+import android.Manifest
 import android.animation.ValueAnimator
 import android.media.tv.TvContract
 import android.graphics.Rect
@@ -30,6 +31,9 @@ import android.content.pm.PackageManager
 import androidx.annotation.RequiresApi
 import com.leanbitlab.ltvl.data.WATCH_PERMISSION
 import com.leanbitlab.ltvl.system.Garde
+import com.leanbitlab.ltvl.system.MISE_A_JOUR
+import com.leanbitlab.ltvl.system.planifierAnnonce
+import com.leanbitlab.ltvl.system.retirerAnnonce
 import com.leanbitlab.ltvl.system.WeatherReceiver
 import android.os.Build
 import android.os.Bundle
@@ -235,6 +239,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) depuisAnnonce(intent)
         if (Secours.actif(this)) { // it crashed at its last starts
             startActivity(Intent(this, SecoursActivity::class.java))
             finish()
@@ -338,6 +343,7 @@ class LauncherActivity : Activity(), HomeHost {
         montrerIntro() // the box woke up
         verrouiller()
         Garde.ajuster(this)
+        planifierAnnonce(this)
         loadWallpaper()
         render() // icons were dropped while hidden
         observeWatchNext()
@@ -377,6 +383,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        depuisAnnonce(intent)
         moving = null
         // Home pressed while already on the home screen: go to the top. Coming back from an app keeps its card focused.
         goToTop = intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT == 0
@@ -1107,7 +1114,23 @@ class LauncherActivity : Activity(), HomeHost {
     /** One at a time, and only where it can be seen: a notice counts as shown from then on. */
     private fun showNotice() {
         if (!noticesReady || !resumed || introEnCours || app.comptes.verrouille || app.comptes.restreint || drawer?.isOpen == true || moving != null) return
-        if (!offerBackdrop() && !offerImport()) showWhatsNewIfDue()
+        if (!offerBackdrop() && !offerImport() && !showWhatsNewIfDue()) demanderAvis()
+    }
+
+    /** Android 13 and later ask the user before an app shows a notification. Once: the Atelier has it afterwards. */
+    private fun demanderAvis() {
+        if (Build.VERSION.SDK_INT < 33 || app.prefs.notifyAsked) return
+        app.prefs.notifyAsked = true
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFY)
+    }
+
+    /** Opened from the notification: the question comes back, even if the version had been put off. */
+    private fun depuisAnnonce(intent: Intent?) {
+        if (intent?.getBooleanExtra(MISE_A_JOUR, false) != true) return
+        intent.removeExtra(MISE_A_JOUR)
+        app.prefs.updateChecked = 0
+        app.prefs.updateLater = null
     }
 
     /** A restored gradient would stay behind the picture of this TV: ask which one to keep. */
@@ -1137,20 +1160,25 @@ class LauncherActivity : Activity(), HomeHost {
         }
     }
 
-    internal fun announce(release: Release) = menu(this, getString(R.string.update_title),
+    internal fun announce(release: Release) {
+        app.prefs.updateNotified = release.version // told here: no notification for the same version
+        retirerAnnonce(this)
+        menu(this, getString(R.string.update_title),
         listOf(getString(R.string.update_now) to {
             if (drawer?.isOpen != true) openDrawer()
             drawer?.updateNow(release)
         }, getString(R.string.update_later) to { app.prefs.updateLater = release.version }),
         getString(R.string.update_available, release.version) + "\n" + getString(R.string.update_keeps))
+    }
 
     /** Once per update, and never on a fresh install. The build is recorded at once, so it shows only once. */
-    private fun showWhatsNewIfDue() {
+    private fun showWhatsNewIfDue(): Boolean {
         val build = currentBuild()
         val last = app.prefs.lastSeenBuild
         app.prefs.lastSeenBuild = build
-        if (last == null || last >= build) return // null: a fresh install
+        if (last == null || last >= build) return false // null: a fresh install
         showWhatsNew()
+        return true
     }
 
     fun whatsNewNotes() = runCatching { assets.open("whats_new.txt").bufferedReader().use { it.readText() } }.getOrNull()
@@ -1199,6 +1227,7 @@ private const val INTRO_AU_PLUS_TARD_MS = 5000L
 private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
 const val REQUEST_RESTORE = 1
 const val REQUEST_WATCH = 2
+private const val REQUEST_NOTIFY = 6
 private const val FLUTTER_ID = "com.leanbitlab.ltvL"
 const val REQUEST_EXPORT = 2
 const val REQUEST_PICTURE = 3

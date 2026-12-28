@@ -1,14 +1,18 @@
 package com.leanbitlab.ltvl.tenza
 
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import com.leanbitlab.ltvl.R
+import com.leanbitlab.ltvl.system.accesUsage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -20,11 +24,14 @@ import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/** What a parent allows an account. Times are minutes after midnight; [nuitDe] is -1 without a bedtime. */
+/** What an account may do. [actif] is the parental control: apps, HDMI, settings. The time limits work without it, for the administrator too.
+ * Times are minutes after midnight; [nuitDe] is -1 without a bedtime. */
 data class Regles(
     val actif: Boolean = false, val permises: Set<String> = emptySet(), val minutes: Int = 0,
     val nuitDe: Int = -1, val nuitA: Int = 7 * 60, val hdmi: Boolean = true,
-)
+) {
+    val limite get() = minutes > 0 || nuitDe >= 0
+}
 
 class Compte(val id: String, val nom: String, val admin: Boolean, val protege: Boolean, val secours: Boolean, val regles: Regles)
 
@@ -32,7 +39,7 @@ enum class Refus { TEMPS, NUIT }
 
 /** Why an account cannot be used now, or null. */
 fun refus(r: Regles, utiliseMs: Long, minute: Int, prolonge: Boolean): Refus? = when {
-    !r.actif || prolonge -> null
+    prolonge -> null
     r.nuitDe >= 0 && (if (r.nuitDe <= r.nuitA) minute in r.nuitDe until r.nuitA else minute >= r.nuitDe || minute < r.nuitA) -> Refus.NUIT
     r.minutes > 0 && utiliseMs >= r.minutes * 60_000L -> Refus.TEMPS
     else -> null
@@ -40,7 +47,7 @@ fun refus(r: Regles, utiliseMs: Long, minute: Int, prolonge: Boolean): Refus? = 
 
 /**
  * The accounts, with the rules of the game TenzaOS: a unique name, a real password of 6 to 32 characters, one administrator,
- * a rescue code, and a wait after five mistakes. Everything stays on this projector and is not in the backup file.
+ * a rescue code, and a block after every five mistakes: 5 minutes, then twice as long each time, up to 120. Everything stays on this projector and is not in the backup file.
  * Without any account TenzaOS works as before. Main thread only.
  */
 class Comptes(private val context: Context, private val maintenant: () -> Long = System::currentTimeMillis) {
@@ -64,11 +71,12 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
 
     // --- Who is here
 
-    /** The account in use. Not stored: the password is asked again after sleep or a restart. */
+    /** The account in use. The password is asked again after sleep or a restart of the projector; see [reprendre]. */
     var session: String? = null
         private set
     /** A parent has just typed the administrator's password for one action. */
     var passe = false
+        set(value) { if (field != value) { field = value; if (session != null) noterSession() } }
     /** Told to the login screen: why the last session ended. */
     var raison: Refus? = null
     val compte: Compte? get() = trouver(session)
@@ -83,11 +91,45 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
         passe = false
         raison = null
         dernier = SystemClock.elapsedRealtime()
+        noterSession()
         main.removeCallbacks(battement)
-        if (compte?.regles?.actif == true) main.postDelayed(battement, BATTEMENT_MS)
+        main.postDelayed(battement, BATTEMENT_MS) // always: a limit set later today counts from the first minute
     }
 
+    // Android may end this process while a heavy app such as YouTube is open, and start it again.
+    private val trace = context.getSharedPreferences("tenza_session", Context.MODE_PRIVATE)
+    private fun demarrage() = Settings.Global.getInt(context.contentResolver, "boot_count", -1) // Settings.Global.BOOT_COUNT, from Android 7
+
+    private fun noterSession() {
+        trace.edit().putString("id", session).putBoolean("passe", passe).putInt("boot", demarrage())
+            .putLong("vers", SystemClock.elapsedRealtime()).putLong("heure", System.currentTimeMillis()).apply()
+    }
+
+    /** After such an end the same person goes on, unless the projector was restarted or may have slept since. */
+    fun reprendre(): Boolean {
+        val id = trace.getString("id", null)
+        if (session != null || trouver(id) == null || trace.getInt("boot", -1) != demarrage()) return false
+        val gap = SystemClock.elapsedRealtime() - trace.getLong("vers", 0)
+        if (gap < 0 || gap > REPRISE_MS && !resteAllume(trace.getLong("heure", 0))) return false
+        val allowed = trace.getBoolean("passe", false)
+        ouvrir(id!!)
+        passe = allowed
+        return true
+    }
+
+    /** True only if Android can tell that the screen has stayed on. */
+    private fun resteAllume(since: Long): Boolean = Build.VERSION.SDK_INT >= 28 && accesUsage(context) && runCatching {
+        val events = (context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager).queryEvents(since, System.currentTimeMillis() + 1000)
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE) return false
+        }
+        true
+    }.getOrDefault(false)
+
     fun fermer(pourquoi: Refus? = null) {
+        trace.edit().clear().commit() // commit: a closed session must not come back
         main.removeCallbacks(battement)
         session = null
         passe = false
@@ -116,6 +158,7 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
         val now = SystemClock.elapsedRealtime()
         val more = (now - dernier).coerceIn(0, 2 * BATTEMENT_MS)
         dernier = now
+        noterSession()
         prefs.edit().putString("jour_$id", jour()).putLong("ms_$id", utilise(id) + more).apply()
     }
 
@@ -123,7 +166,7 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
     fun utilise(id: String): Long = if (prefs.getString("jour_$id", null) == jour()) prefs.getLong("ms_$id", 0) else 0
 
     fun refusDe(id: String): Refus? {
-        val c = trouver(id)?.takeIf { !it.admin } ?: return null
+        val c = trouver(id) ?: return null
         val clock = Calendar.getInstance().apply { timeInMillis = maintenant() }
         return refus(c.regles, utilise(id), clock.get(Calendar.HOUR_OF_DAY) * 60 + clock.get(Calendar.MINUTE), maintenant() < prefs.getLong("prolonge_$id", 0))
     }
@@ -206,41 +249,51 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
             mot.equals(o.getString("nom"), ignoreCase = true) -> return R.string.password_is_name
             mot.all { it == mot[0] } -> return R.string.password_same_key
         }
-        o.put("mot", cacher(mot)).remove("echecs")
-        o.remove("bloque")
-        ecrire()
+        o.put("mot", cacher(mot))
+        debloquer(id)
         return null
     }
 
     /** The administrator forgets someone's password: a new one is chosen at the next login. */
     fun effacerMotDePasse(id: String) {
         val o = brut(id)?.takeIf { !it.optBoolean("admin") } ?: return
-        listOf("mot", "secours", "echecs", "bloque").forEach(o::remove)
+        listOf("mot", "secours").forEach(o::remove)
+        debloquer(id)
+    }
+
+    /** Milliseconds before the next try. The rescue code has its own count: it still opens an account whose password is blocked. */
+    fun attente(id: String, secours: Boolean = false): Long = ((brut(id)?.optLong(if (secours) "bloque_secours" else "bloque") ?: 0) - maintenant()).coerceIn(0, ATTENTE_MAX_MS)
+
+    /** How many mistakes are left before the next block. */
+    fun essais(id: String): Int = ECHECS_MAX - (brut(id)?.optInt("echecs") ?: 0) % ECHECS_MAX
+
+    /** By the administrator, or after a right password or rescue code. */
+    fun debloquer(id: String) {
+        val o = brut(id) ?: return
+        listOf("echecs", "bloque", "echecs_secours", "bloque_secours").forEach(o::remove)
         ecrire()
     }
 
-    /** Milliseconds before the next try. */
-    fun attente(id: String): Long = ((brut(id)?.optLong("bloque") ?: 0) - maintenant()).coerceIn(0, ATTENTE_MAX_MS)
-
     fun verifier(id: String, mot: String) = juger(id, "mot", mot)
 
-    /** Capitals, dashes and spaces do not matter. Mistakes count as for the password. */
+    /** Capitals, dashes and spaces do not matter. */
     fun verifierSecours(id: String, code: String) = juger(id, "secours", code.uppercase(Locale.ROOT).filter { it.isLetterOrDigit() })
 
     private fun juger(id: String, cle: String, mot: String): Boolean {
         val o = brut(id) ?: return false
         val stored = o.optJSONObject(cle) ?: return false
-        if (attente(id) > 0 || mot.isEmpty()) return false
+        val secours = cle == "secours"
+        if (attente(id, secours) > 0 || mot.isEmpty()) return false
         val good = MessageDigest.isEqual(Base64.decode(stored.getString("hash"), Base64.NO_WRAP), hacher(mot, Base64.decode(stored.getString("sel"), Base64.NO_WRAP), stored.getInt("tours")))
         if (good) {
-            o.remove("echecs")
-            o.remove("bloque")
+            debloquer(id)
         } else {
-            val count = o.optInt("echecs") + 1
-            o.put("echecs", count)
-            if (count >= ECHECS_MAX) o.put("bloque", maintenant() + (ATTENTE_MS shl (count - ECHECS_MAX).coerceAtMost(10)).coerceAtMost(ATTENTE_MAX_MS))
+            val suffix = if (secours) "_secours" else ""
+            val count = o.optInt("echecs$suffix") + 1
+            o.put("echecs$suffix", count)
+            if (count % ECHECS_MAX == 0) o.put("bloque$suffix", maintenant() + (ATTENTE_MS shl (count / ECHECS_MAX - 1).coerceAtMost(10)).coerceAtMost(ATTENTE_MAX_MS))
+            ecrire()
         }
-        ecrire()
         return good
     }
 
@@ -266,8 +319,9 @@ class Comptes(private val context: Context, private val maintenant: () -> Long =
         const val PROLONGE_MS = 30 * 60_000L
         private const val TOURS = 12_000
         private const val ECHECS_MAX = 5
-        private const val ATTENTE_MS = 30_000L
-        private const val ATTENTE_MAX_MS = 900_000L
+        private const val ATTENTE_MS = 5 * 60_000L
+        private const val ATTENTE_MAX_MS = 120 * 60_000L
+        private const val REPRISE_MS = 180_000L
         private const val BATTEMENT_MS = 30_000L
         /** Without I, O, 0 and 1, which look alike once written by hand. */
         private const val SIGNES = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

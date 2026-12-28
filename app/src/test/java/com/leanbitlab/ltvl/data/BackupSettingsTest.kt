@@ -67,7 +67,7 @@ class BackupSettingsTest {
 
     /** What describes one TV. Banner paths have their own test. */
     private val local = setOf("defaults_created", "import_offered", "last_seen_build", "weather_cache", "hidden_watch_next_program_ids", "disabled_apps",
-        "tenza_maj_verifiee", "tenza_maj_plus_tard", "tenza_entrees_masquees", "tenza_entrees_appli")
+        "tenza_maj_verifiee", "tenza_maj_plus_tard", "tenza_maj_annoncee", "tenza_avis_demande", "tenza_entrees_masquees", "tenza_entrees_appli")
 
     @Test
     fun everySettingIsInTheBackup() {

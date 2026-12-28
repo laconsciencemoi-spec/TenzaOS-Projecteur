@@ -88,7 +88,7 @@ class LtvApp : Application() {
     var askBackdrop = false
 
     val prefs by lazy { PrefsStore(this) }
-    val comptes by lazy { Comptes(this).also { it.auVerrou = { accueillir(this) } } }
+    val comptes by lazy { Comptes(this).also { it.auVerrou = { accueillir(this) }; if (it.reprendre()) introVue = true } }
     val sons by lazy { Sons(this, prefs) }
     val apps by lazy { AppRepository(this, db) { icons.remove(it); iconLoader.forget(it) } }
     val icons by lazy { IconDiskCache(cacheDir) }

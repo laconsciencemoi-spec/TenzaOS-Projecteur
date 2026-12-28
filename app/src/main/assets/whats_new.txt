@@ -1,3 +1,4 @@
-- Fermer les applis bloquées : nouvelle méthode, sans le service d’accessibilité qu’Android refuse. Atelier > Comptes et contrôle parental.
-- Mot de passe à l’allumage : un bouton clair dans la même page, et un avertissement si le projecteur s’allume sur un autre accueil.
-- Conscience est retirée de TenzaOS.
+- Temps par jour et heure du coucher pour tous les comptes, même l’administrateur. Atelier > Comptes et contrôle parental, puis choisis un compte.
+- Une notification quand une nouvelle version est disponible, même dans une autre appli. Dis oui quand Android demande l’autorisation.
+- Réparé : pendant YouTube, TenzaOS pouvait redémarrer et redemander le mot de passe.
+- 5 mots de passe faux bloquent le compte 5 minutes, puis deux fois plus longtemps à chaque série, jusqu’à 120 minutes. Le code de secours marche toujours, et l’administrateur peut débloquer les autres.

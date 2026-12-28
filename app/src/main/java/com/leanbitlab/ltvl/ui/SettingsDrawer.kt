@@ -162,6 +162,8 @@ private val ROW_ICONS = mapOf(
     R.string.input_page to R.drawable.ic_group_display,
     R.string.music to R.drawable.ic_row_sound,
     R.string.account_create to R.drawable.ic_row_add,
+    R.string.update_notify to R.drawable.ic_group_notifications,
+    R.string.account_unblock to R.drawable.ic_row_check,
     R.string.lock_start to R.drawable.ic_group_accounts,
     R.string.account_password to R.drawable.ic_row_edit,
     R.string.account_rescue to R.drawable.ic_row_refresh,
@@ -510,6 +512,9 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 toggle(R.string.start_on_boot, prefs.startOnBoot) { prefs.startOnBoot = it }
                 if (prefs.startOnBoot && bootBlocked()) hint(R.string.start_on_boot_hint)
                 item(R.string.check_updates, value = "v${currentVersion()}") { checkUpdates() }
+                if (Build.VERSION.SDK_INT >= 26) switchRow(R.string.update_notify, activity.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+                    activity.tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)), Intent(Settings.ACTION_SETTINGS))
+                }
                 item(R.string.android_settings) { activity.tryStart(Intent(Settings.ACTION_SETTINGS)) }
                 item(R.string.about) { about() }
             }
@@ -1089,7 +1094,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         }
         val me = comptes.compte
         if (comptes.gere) {
-            comptes.liste.forEach { c -> button(withValue(c.nom, roleDe(c))) { if (!c.admin) comptePage(c.id) else toast(activity.getString(R.string.account_admin_text)) }.icon(R.drawable.ic_group_accounts) }
+            comptes.liste.forEach { c -> button(withValue(c.nom, roleDe(c))) { comptePage(c.id) }.icon(R.drawable.ic_group_accounts) }
             item(R.string.account_create) { seuil(SeuilActivity.NOUVEAU) }
         } else {
             note(activity.getString(R.string.account_only_admin, comptes.admin?.nom.orEmpty()))
@@ -1106,13 +1111,13 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         }
         if (!comptes.gere) return
         item(R.string.locked_apps, value = "${activity.layout.apps.count { it.packageName in comptes.verrouillees }}") { verrouilleesPage() }
-        if (comptes.verrouillees.isNotEmpty() || comptes.liste.any { it.regles.actif }) surveillance()
+        if (comptes.verrouillees.isNotEmpty() || comptes.liste.any { it.regles.actif || it.regles.limite }) surveillance()
         item(R.string.account_remove_all) {
             panel(activity.getString(R.string.account_remove_all), listOf(activity.getString(R.string.account_remove_all_yes) to { comptes.toutSupprimer() }, activity.getString(android.R.string.cancel) to {}))
         }
     }
 
-    private fun roleDe(c: Compte) = activity.getString(if (c.admin) R.string.role_admin else if (c.regles.actif) R.string.role_child else R.string.role_player)
+    private fun roleDe(c: Compte) = activity.getString(if (comptes.attente(c.id) > 0) R.string.role_blocked else if (c.admin) R.string.role_admin else if (c.regles.actif) R.string.role_child else R.string.role_player)
 
     /** Without one of the two ways TenzaOS cannot close an app that is already open. */
     private fun surveillance() {
@@ -1129,20 +1134,23 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
     private fun heure(minute: Int) = "%d:%02d".format(minute / 60, minute % 60)
 
     private fun comptePage(id: String) = panel(comptes.trouver(id)?.nom.orEmpty()) {
-        val r = comptes.trouver(id)?.regles ?: return@panel
+        val c = comptes.trouver(id) ?: return@panel
+        val r = c.regles
+        val never = activity.getString(R.string.parental_no_limit)
+        setting(R.string.parental_time, listOf(0, 30, 60, 90, 120, 180, 240).map { "$it" to if (it == 0) never else "%d h %02d".format(it / 60, it % 60) }, "${r.minutes}") { v -> comptes.changerRegles(id) { it.copy(minutes = v.toInt()) } }
+        setting(R.string.parental_night, (listOf(-1) + (18 * 60..23 * 60 step 30)).map { "$it" to if (it < 0) never else heure(it) }, "${r.nuitDe}") { v -> comptes.changerRegles(id) { it.copy(nuitDe = v.toInt()) } }
+        if (r.nuitDe >= 0) setting(R.string.parental_morning, (5 * 60..11 * 60 step 30).map { "$it" to heure(it) }, "${r.nuitA}") { v -> comptes.changerRegles(id) { it.copy(nuitA = v.toInt()) } }
+        if (c.admin) { hint(R.string.account_admin_text); return@panel }
         toggle(R.string.parental, r.actif) { on ->
             // The apps of today stay allowed, not the settings of Android. An app installed later waits for a parent.
             comptes.changerRegles(id) { it.copy(actif = on, permises = it.permises.ifEmpty { activity.layout.apps.map { app -> app.packageName }.filterNot(comptes::estReglage).toSet() }) }
         }
         if (r.actif) {
             item(R.string.parental_apps, value = activity.getString(R.string.parental_apps_count, activity.layout.apps.count { it.packageName in r.permises }, activity.layout.apps.size)) { permisesPage(id) }
-            val never = activity.getString(R.string.parental_no_limit)
-            setting(R.string.parental_time, listOf(0, 30, 60, 90, 120, 180, 240).map { "$it" to if (it == 0) never else "%d h %02d".format(it / 60, it % 60) }, "${r.minutes}") { v -> comptes.changerRegles(id) { it.copy(minutes = v.toInt()) } }
-            setting(R.string.parental_night, (listOf(-1) + (18 * 60..23 * 60 step 30)).map { "$it" to if (it < 0) never else heure(it) }, "${r.nuitDe}") { v -> comptes.changerRegles(id) { it.copy(nuitDe = v.toInt()) } }
-            if (r.nuitDe >= 0) setting(R.string.parental_morning, (5 * 60..11 * 60 step 30).map { "$it" to heure(it) }, "${r.nuitA}") { v -> comptes.changerRegles(id) { it.copy(nuitA = v.toInt()) } }
             toggle(R.string.parental_hdmi, r.hdmi) { on -> comptes.changerRegles(id) { it.copy(hdmi = on) } }
             surveillance()
         }
+        if (comptes.attente(id) > 0) item(R.string.account_unblock) { comptes.debloquer(id); rebuildKeepingFocus() }
         item(R.string.account_reset) { comptes.effacerMotDePasse(id); toast(activity.getString(R.string.account_reset_done)) }
         item(R.string.account_delete) {
             panel(activity.getString(R.string.account_delete), listOf(activity.getString(R.string.account_delete_yes, comptes.trouver(id)?.nom.orEmpty()) to { comptes.supprimer(id); closeTop() }, activity.getString(android.R.string.cancel) to {}))

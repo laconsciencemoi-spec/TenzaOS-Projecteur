@@ -238,6 +238,16 @@ class PrefsStore(context: Context) {
         get() = prefs.getString("tenza_maj_plus_tard", null)
         set(value) = prefs.edit().putString("tenza_maj_plus_tard", value).apply()
 
+    /** The version a notification has already told about. */
+    var updateNotified: String?
+        get() = prefs.getString("tenza_maj_annoncee", null)
+        set(value) = prefs.edit().putString("tenza_maj_annoncee", value).apply()
+
+    /** Android was asked once whether TenzaOS may show notifications. */
+    var notifyAsked: Boolean
+        get() = prefs.getBoolean("tenza_avis_demande", false)
+        set(value) = prefs.edit().putBoolean("tenza_avis_demande", value).apply()
+
     /** Video sockets the user hid, and the app that opens them (null: TenzaOS itself). They describe this device. */
     var entreesMasquees: Set<String>
         get() = prefs.getStringSet("tenza_entrees_masquees", null)?.toSet().orEmpty()

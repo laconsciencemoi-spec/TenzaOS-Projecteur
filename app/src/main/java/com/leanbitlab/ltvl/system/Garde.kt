@@ -124,7 +124,7 @@ class Garde : Service() {
 
         /** From a screen of ours: Android starts such a service only then. It stops by itself. */
         fun ajuster(context: Context) {
-            if (utile(context)) runCatching { ContextCompat.startForegroundService(context, Intent(context, Garde::class.java)) }
+            if (utile(context)) runCatching { context.startService(Intent(context, Garde::class.java)) } // not startForegroundService: that one crashes the app if the notice is refused
         }
     }
 }

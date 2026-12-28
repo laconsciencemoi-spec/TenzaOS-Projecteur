@@ -96,7 +96,8 @@ class ComptesTest {
         assertEquals(Refus.NUIT, refus(r, 0, 6 * 60 + 59, false)) // the night goes past midnight
         assertNull(refus(r, 0, 7 * 60, false))
         assertNull(refus(r, 99 * 60_000L, 23 * 60, true)) // a parent gave more time
-        assertNull(refus(r.copy(actif = false), 99 * 60_000L, 23 * 60, false))
+        assertEquals(Refus.TEMPS, refus(r.copy(actif = false), 99 * 60_000L, 18 * 60, false)) // the limit does not need the parental control
+        assertNull(refus(Regles(), 99 * 60_000L, 23 * 60, false))
     }
 
     @Test
@@ -115,12 +116,25 @@ class ComptesTest {
         assertFalse(app.getSharedPreferences("tenza_comptes", 0).all.toString().contains("Bon mot 1"))
         assertFalse(c.verifier(id, ""))
         repeat(5) { assertFalse(c.verifier(id, "faux")) }
-        assertEquals(30_000L, c.attente(id))
+        assertEquals(5 * 60_000L, c.attente(id))
         assertFalse(c.verifier(id, "Bon mot 1")) // not even the right one while waiting
         assertFalse(Comptes(app) { now }.verifier(id, "Bon mot 1")) // nor after a restart
-        now += 30_001
-        assertTrue(c.verifier(id, "Bon mot 1"))
+        for (minutes in listOf(10, 20, 40, 80, 120, 120)) { // every five mistakes, twice as long
+            now += c.attente(id) + 1
+            repeat(4) { assertFalse(c.verifier(id, "faux")); assertEquals(0L, c.attente(id)) }
+            assertFalse(c.verifier(id, "faux"))
+            assertEquals(minutes * 60_000L, c.attente(id))
+        }
         val code = c.nouveauSecours(id)
+        repeat(4) { assertFalse(c.verifierSecours(id, "ABCD")) }
+        assertTrue(c.verifierSecours(id, code)) // still opens a blocked account
+        assertEquals(0L, c.attente(id))
+        assertTrue(c.verifier(id, "Bon mot 1"))
+        assertNull(c.definirMotDePasse(other, "Bon mot 2"))
+        repeat(5) { c.verifier(other, "faux") }
+        assertTrue(c.attente(other) > 0)
+        c.debloquer(other) // by the administrator
+        assertTrue(c.verifier(other, "Bon mot 2"))
         assertTrue(c.verifierSecours(id, code.lowercase().replace("-", " ")))
         c.nouveauSecours(id)
         assertFalse(c.verifierSecours(id, code))
@@ -146,7 +160,11 @@ class ComptesTest {
         view.fields().single().setText("faux-mot")
         view.press("Entrer")
         assertTrue(view.shown("Ce n’est pas le bon").isNotEmpty())
+        assertTrue(view.shown("Encore 4 essais").isNotEmpty())
+        repeat(4) { view.fields().single().setText("faux-mot"); view.press("Entrer") }
+        assertTrue(view.shown("Réessaie dans 5 min").isNotEmpty())
         save(view, "seuil_mot_de_passe")
+        comptes.debloquer(parent)
         assertTrue(comptes.verrouille)
         view.fields().single().setText("secret-parent")
         view.press("Entrer")
@@ -272,6 +290,63 @@ class ComptesTest {
         assertNull(comptes.refusDe(child))
     }
 
+    /** YouTube needs the memory: Android ends TenzaOS and starts it again behind it. */
+    @Test
+    fun theSessionSurvivesTheEndOfTheProcess() {
+        val ops = shadowOf(app.getSystemService(android.content.Context.APP_OPS_SERVICE) as android.app.AppOpsManager)
+        val usage = shadowOf(app.getSystemService(android.content.Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager)
+        fun allow(mode: Int) = ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), app.packageName, mode)
+        fun again() = Comptes(app).run { reprendre().also { assertEquals(it, session != null) } to passe }
+        allow(android.app.AppOpsManager.MODE_IGNORED)
+        val (parent, _) = family()
+        assertEquals(false to false, again()) // nobody was there
+        comptes.verrouillees = setOf("demo.b")
+        comptes.ouvrir(parent)
+        assertEquals(true to false, again())
+        comptes.passe = true // the password for one app
+        assertEquals(true to true, again())
+        val next = Comptes(app).also { it.reprendre() }
+        assertEquals(parent, next.session)
+        assertTrue(next.permis("demo.b"))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(10))
+        assertEquals(false to false, again()) // too long ago, and nobody knows if it slept
+        allow(android.app.AppOpsManager.MODE_ALLOWED)
+        usage.addEvent("android", System.currentTimeMillis(), android.app.usage.UsageEvents.Event.SCREEN_NON_INTERACTIVE)
+        assertEquals(false to false, again())
+        comptes.ouvrir(parent)
+        comptes.fermer()
+        assertEquals(false to false, again()) // logged out
+        comptes.ouvrir(parent)
+        Settings.Global.putInt(app.contentResolver, "boot_count", 9)
+        assertEquals(false to false, again()) // power on
+    }
+
+    @Test
+    fun everyAccountCanHaveATimeLimit() {
+        val parent = family().first
+        val player = comptes.creer("Joueur")!!
+        for (id in listOf(parent, player)) {
+            comptes.changerRegles(id) { it.copy(minutes = 1) }
+            comptes.ouvrir(id)
+            assertFalse(comptes.restreint) // every app stays open to them
+            repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30)) }
+            assertTrue(comptes.verrouille)
+            assertEquals(Refus.TEMPS, comptes.refusDe(id))
+        }
+        // The administrator is never locked out: the password gives half an hour.
+        val login = Robolectric.buildActivity(SeuilActivity::class.java, SeuilActivity.intention(app)).setup().get()
+        val view = login.window.decorView
+        (view.shown("Parent").first().parent as View).performClick()
+        view.fields().single().setText("secret-parent")
+        view.press("Entrer")
+        assertTrue(view.shown("Ton mot de passe te redonne 30 minutes.").isNotEmpty())
+        view.press("30 minutes de plus")
+        view.fields().single().setText("secret-parent")
+        view.press("Entrer")
+        assertEquals(parent, comptes.session)
+        assertNull(comptes.refusDe(parent))
+    }
+
     /** The way without the accessibility service: usage access tells which app is in front. */
     @Test
     fun theGuardClosesABlockedApp() {
@@ -325,6 +400,13 @@ class ComptesTest {
         drawer.press("Comptes et contrôle parental")
         wait { false }
         save(home.window.decorView, "atelier_comptes")
+        drawer.press("Parent")
+        wait { false }
+        assertTrue(drawer.shown("Temps par jour").isNotEmpty())
+        assertTrue(drawer.shown("Supprimer ce compte").isEmpty())
+        save(home.window.decorView, "atelier_admin")
+        home.onBackPressed()
+        wait { false }
         drawer.press("Enfant")
         wait { false }
         save(home.window.decorView, "atelier_enfant")
