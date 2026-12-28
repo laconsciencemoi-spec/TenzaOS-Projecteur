@@ -1,4 +1,4 @@
-- Temps par jour et heure du coucher pour tous les comptes, même l’administrateur. Atelier > Comptes et contrôle parental, puis choisis un compte.
-- Une notification quand une nouvelle version est disponible, même dans une autre appli. Dis oui quand Android demande l’autorisation.
-- Réparé : pendant YouTube, TenzaOS pouvait redémarrer et redemander le mot de passe.
-- 5 mots de passe faux bloquent le compte 5 minutes, puis deux fois plus longtemps à chaque série, jusqu’à 120 minutes. Le code de secours marche toujours, et l’administrateur peut débloquer les autres.
+- Chaque compte a maintenant ses propres réglages : thème, fond, sons, horloge et rangement des applis. Changer les tiens ne change plus ceux des autres.
+- Tes comptes sur tes autres appareils, par Internet : Atelier > Comptes et contrôle parental > Mes comptes sur mes autres appareils. Crée le code, puis tape-le une fois sur l’autre appareil.
+- Tout est chiffré avant de partir : le serveur ne peut lire ni les noms, ni les mots de passe, ni les réglages.
+- Le temps par jour compte pour tous les appareils ensemble.

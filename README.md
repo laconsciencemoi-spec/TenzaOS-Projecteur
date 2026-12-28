@@ -15,7 +15,11 @@ Télécharge le fichier `.apk` de la [dernière version](../../releases/latest) 
 
 ## Ce que l'appli envoie sur Internet
 
-Elle demande à GitHub, deux fois par jour au plus, s'il existe une nouvelle version. Si la météo ou « Continuer à regarder » est activé, elle contacte aussi le service météo et les serveurs d'affiches. Rien d'autre.
+Elle demande à GitHub, deux fois par jour au plus, s'il existe une nouvelle version. Si la météo ou « Continuer à regarder » est activé, elle contacte aussi le service météo et les serveurs d'affiches.
+
+Si l'administrateur active « Mes comptes sur mes autres appareils », les comptes et leurs réglages (pseudos, mots de passe hachés, limites, temps utilisé, thème, fond, rangement et noms des applis, nom de l'appareil) passent par une base Firestore de Google, au Canada. Ils sont chiffrés sur l'appareil (AES-256-GCM) avec une clé tirée du code de la maison, qui n'est jamais envoyé : le serveur voit des adresses et des octets illisibles, pas leur contenu. « Effacer la copie en ligne » les supprime. Les règles d'accès sont dans [firebase/firestore.rules](firebase/firestore.rules).
+
+Rien d'autre.
 
 ## Compiler
 
@@ -26,7 +30,7 @@ gradle :app:assembleDebug
 gradle :app:testDebugUnitTest
 ```
 
-Sous Windows, deux tests de `PictureMemoryTest`, repris du projet d'origine, échouent.
+Sous Windows, le test `theWallpaperIsDecodedOnlyOnce`, repris du projet d'origine, échoue. Avec la variable `TENZA_EN_LIGNE=1`, `NuageTest` fait aussi un aller-retour sur le vrai serveur, puis efface tout.
 
 ## Origine et licence
 

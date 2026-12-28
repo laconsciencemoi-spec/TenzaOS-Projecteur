@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.leanbitlab.ltvl.data.LtvDbHelper
 import com.leanbitlab.ltvl.data.PrefsStore
@@ -24,10 +25,16 @@ import com.leanbitlab.ltvl.tenza.Ambiance
 import com.leanbitlab.ltvl.system.accueillir
 import com.leanbitlab.ltvl.tenza.Comptes
 import com.leanbitlab.ltvl.tenza.Decor
+import com.leanbitlab.ltvl.tenza.Depot
+import com.leanbitlab.ltvl.tenza.Firestore
+import com.leanbitlab.ltvl.tenza.Nuage
+import com.leanbitlab.ltvl.tenza.Profils
 import com.leanbitlab.ltvl.tenza.Secours
 import com.leanbitlab.ltvl.tenza.Sons
+import com.leanbitlab.ltvl.tenza.appareil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 
 class LtvApp : Application() {
     override fun onCreate() {
@@ -64,8 +71,10 @@ class LtvApp : Application() {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 introVue = false
                 if (comptes.existent) comptes.fermer() // whoever wakes it up says who they are
+                nuage.demander(0)
             } else {
                 main.postDelayed(tropTard, 10_000)
+                nuage.demander(1500)
                 if (comptes.verrouille) accueillir(this@LtvApp)
             }
         }
@@ -88,7 +97,35 @@ class LtvApp : Application() {
     var askBackdrop = false
 
     val prefs by lazy { PrefsStore(this) }
-    val comptes by lazy { Comptes(this).also { it.auVerrou = { accueillir(this) }; if (it.reprendre()) introVue = true } }
+    val comptes: Comptes by lazy {
+        Comptes(this).also {
+            it.auVerrou = { accueillir(this) }
+            it.surOuverture = { id ->
+                // A full device must not keep anyone out: the look stays as it is until there is room.
+                val changed = try { runBlocking(dbDispatcher) { profils.occuper(id) } } catch (e: Exception) { Log.w("LtvApp", "Cannot change the profile", e); false }
+                if (changed) nouveauProfil()
+                nuage.demander(1000)
+            }
+            it.surChangement = { nuage.demander() }
+            it.surSuppression = { id -> runBlocking(dbDispatcher) { profils.oublier(id) } }
+            it.surVide = { nuage.quitter(); runBlocking(dbDispatcher) { profils.vider() } }
+            if (it.reprendre()) introVue = true
+        }
+    }
+
+    /** What each account has made of TenzaOS. */
+    val profils: Profils by lazy { Profils(this, db, appareil(this)) }
+    internal var depot: Depot = Firestore() // tests put their own
+    val nuage: Nuage by lazy { Nuage(this, { comptes }, profils, depot, dbDispatcher, ::nouveauProfil) }
+
+    /** The settings and the rows are now someone else's, or come from another device: the home screen has to be made again. */
+    @Volatile var profilNeuf = false
+    var surProfil: (() -> Unit)? = null
+    private fun nouveauProfil() {
+        profilNeuf = true
+        wallpaper.release()
+        Handler(Looper.getMainLooper()).post { evictBitmaps(); surProfil?.invoke() }
+    }
     val sons by lazy { Sons(this, prefs) }
     val apps by lazy { AppRepository(this, db) { icons.remove(it); iconLoader.forget(it) } }
     val icons by lazy { IconDiskCache(cacheDir) }

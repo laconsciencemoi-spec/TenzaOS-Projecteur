@@ -69,6 +69,7 @@ import com.leanbitlab.ltvl.tenza.nomCategorie
 import com.leanbitlab.ltvl.tenza.AppliVideo
 import com.leanbitlab.ltvl.tenza.Compte
 import com.leanbitlab.ltvl.tenza.Entree
+import com.leanbitlab.ltvl.tenza.Nuage
 import com.leanbitlab.ltvl.tenza.SeuilActivity
 import com.leanbitlab.ltvl.tenza.applisVideo
 import com.leanbitlab.ltvl.tenza.entreesUtiles
@@ -169,6 +170,10 @@ private val ROW_ICONS = mapOf(
     R.string.account_rescue to R.drawable.ic_row_refresh,
     R.string.account_leave to R.drawable.ic_row_power,
     R.string.account_remove_all to R.drawable.ic_row_delete,
+    R.string.cloud to R.drawable.ic_group_accounts,
+    R.string.cloud_start to R.drawable.ic_row_add,
+    R.string.cloud_join to R.drawable.ic_group_accounts,
+    R.string.cloud_erase to R.drawable.ic_row_delete,
     R.string.account_delete to R.drawable.ic_row_delete,
     R.string.account_reset to R.drawable.ic_row_refresh,
     R.string.parental to R.drawable.ic_row_ban,
@@ -320,7 +325,8 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
     }
 
     /** A page of choices. Choosing one closes the page, unless the choice opens another. */
-    private fun list(title: CharSequence, entries: List<Pair<CharSequence, () -> Unit>>, current: Int? = null) = panel(title) {
+    private fun list(title: CharSequence, entries: List<Pair<CharSequence, () -> Unit>>, current: Int? = null, message: CharSequence? = null) = panel(title) {
+        message?.let(::note)
         entries.forEachIndexed { i, (label, action) ->
             val row = button(label) {
                 val depth = panels.size
@@ -1090,6 +1096,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
         if (!comptes.existent) {
             note(activity.getString(R.string.accounts_none))
             item(R.string.lock_start) { seuil(SeuilActivity.NOUVEAU) }
+            item(R.string.cloud_join) { seuil(SeuilActivity.REJOINDRE) }
             return
         }
         val me = comptes.compte
@@ -1110,12 +1117,44 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
             hint(R.string.lock_start_home)
         }
         if (!comptes.gere) return
+        item(R.string.cloud, value = activity.getString(if (nuage.actif) R.string.cloud_on else R.string.off)) { nuagePage() }
         item(R.string.locked_apps, value = "${activity.layout.apps.count { it.packageName in comptes.verrouillees }}") { verrouilleesPage() }
         if (comptes.verrouillees.isNotEmpty() || comptes.liste.any { it.regles.actif || it.regles.limite }) surveillance()
         item(R.string.account_remove_all) {
-            panel(activity.getString(R.string.account_remove_all), listOf(activity.getString(R.string.account_remove_all_yes) to { comptes.toutSupprimer() }, activity.getString(android.R.string.cancel) to {}))
+            list(activity.getString(R.string.account_remove_all), message = if (nuage.actif) activity.getString(R.string.cloud_remove_here) else null, entries = listOf(activity.getString(R.string.account_remove_all_yes) to { comptes.toutSupprimer() }, activity.getString(android.R.string.cancel) to {}))
         }
     }
+
+    private val nuage get() = (activity.application as LtvApp).nuage
+
+    /** The same accounts on the other devices, through the Internet. */
+    private fun nuagePage() = panel(activity.getString(R.string.cloud)) {
+        note(activity.getString(R.string.cloud_text))
+        if (!nuage.actif) {
+            item(R.string.cloud_start) { seuil(SeuilActivity.MAISON) }
+            item(R.string.cloud_join) { seuil(SeuilActivity.REJOINDRE) }
+            return@panel
+        }
+        item(R.string.cloud_show) { seuil(SeuilActivity.MAISON) }
+        item(R.string.cloud_now, value = moment(nuage.dernier)) {
+            nuage.faire({ echanger() }) { fin ->
+                toast(activity.getString(when (fin) { Nuage.Fin.FAIT -> R.string.cloud_done; Nuage.Fin.TROP_RECENT -> R.string.cloud_newer; Nuage.Fin.ABSENT -> R.string.cloud_gone; Nuage.Fin.HORS_LIGNE -> R.string.cloud_offline }))
+                refresh()
+            }
+        }
+        val others = nuage.appareils
+        if (others.isNotEmpty()) note(activity.getString(R.string.cloud_devices, others.joinToString("\n") { (name, at) -> "$name, ${moment(at)}" }))
+        item(R.string.cloud_leave) {
+            panel(activity.getString(R.string.cloud_leave), listOf(activity.getString(R.string.cloud_leave_yes) to { nuage.quitter() }, activity.getString(android.R.string.cancel) to {}))
+        }
+        item(R.string.cloud_erase) {
+            panel(activity.getString(R.string.cloud_erase), listOf(activity.getString(R.string.cloud_erase_yes) to {
+                nuage.faire({ effacer() }) { fin -> toast(activity.getString(if (fin == Nuage.Fin.HORS_LIGNE) R.string.cloud_offline else R.string.cloud_erased)); refresh() }
+            }, activity.getString(android.R.string.cancel) to {}))
+        }
+    }
+
+    private fun moment(at: Long) = if (at == 0L) null else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, activity.locale).format(Date(at))
 
     private fun roleDe(c: Compte) = activity.getString(if (comptes.attente(c.id) > 0) R.string.role_blocked else if (c.admin) R.string.role_admin else if (c.regles.actif) R.string.role_child else R.string.role_player)
 

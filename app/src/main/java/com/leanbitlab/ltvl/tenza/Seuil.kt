@@ -37,6 +37,8 @@ class SeuilActivity : PageActivity() {
             DEMANDE -> demande()
             NOUVEAU -> nouveau()
             MOT -> if (comptes.trouver(id) != null) nouveauMot(id!!) { fini() } else finish()
+            MAISON -> maison()
+            REJOINDRE -> rejoindre()
             SECOURS -> if (comptes.trouver(id) != null) secours(id!!) { fini() } else finish()
             else -> if (comptes.verrouille) qui() else finish()
         }
@@ -44,6 +46,7 @@ class SeuilActivity : PageActivity() {
 
     /** A first account given up before its password: anybody could take it and be the administrator. */
     override fun onDestroy() {
+        if (comptes.surListe === relire) comptes.surListe = null
         if (isFinishing && mode == NOUVEAU && comptes.admin?.protege == false) comptes.toutSupprimer()
         super.onDestroy()
     }
@@ -57,6 +60,7 @@ class SeuilActivity : PageActivity() {
 
     private fun page(title: CharSequence, text: CharSequence?, back: (() -> Unit)?) {
         precedent = back
+        surListe = false
         colonne.removeAllViews()
         colonne.ajouter(texte(title, 30f, weight = 700).apply { gravity = Gravity.CENTER })
         if (text != null) colonne.ajouter(texte(text, 17f, a.texte2).apply { gravity = Gravity.CENTER }, dp(620), top = 8)
@@ -75,8 +79,14 @@ class SeuilActivity : PageActivity() {
 
     // --- Login
 
+    /** The list of accounts is on the screen: it follows the other devices. */
+    private var surListe = false
+    private val relire: () -> Unit = { if (surListe && !isFinishing) qui() }
+
     private fun qui() {
         page(getString(R.string.who_is_it), comptes.raison?.let(::raison) ?: getString(R.string.who_text), null)
+        surListe = true
+        comptes.surListe = relire
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), dp(8)) }
         val cards = comptes.liste.mapIndexed { i, c -> carte(c, i).also { row.ajouter(it, dp(148), top = 0, end = 16) } }
         colonne.ajouter(HorizontalScrollView(this).apply { addView(row); isHorizontalScrollBarEnabled = false; isFocusable = false }, top = 24)
@@ -219,6 +229,57 @@ class SeuilActivity : PageActivity() {
         field.requestFocus()
     }
 
+    // --- The same accounts on other devices
+
+    private fun maison() {
+        if (app.nuage.actif) return codeMaison()
+        page(getString(R.string.cloud), getString(R.string.cloud_making), null)
+        app.nuage.faire({ creer() }) { fin -> if (!isDestroyed) if (fin == Nuage.Fin.FAIT) codeMaison() else echec(fin) }
+    }
+
+    private fun codeMaison() {
+        page(getString(R.string.cloud_code), getString(R.string.cloud_code_text), ::fini)
+        colonne.ajouter(texte(app.nuage.code.orEmpty(), 44f, a.actif, 700), top = 18)
+        rangee(R.string.rescue_written to ::fini)
+        focusBouton()
+    }
+
+    private fun echec(fin: Nuage.Fin) {
+        page(getString(R.string.cloud), getString(when (fin) { Nuage.Fin.TROP_RECENT -> R.string.cloud_newer; else -> R.string.cloud_offline }), null)
+        rangee(R.string.account_back to ::finish)
+        focusBouton()
+    }
+
+    private fun rejoindre() {
+        page(getString(R.string.cloud_join), getString(if (comptes.existent) R.string.cloud_join_replace else R.string.cloud_join_text), null)
+        lateinit var field: EditText
+        lateinit var error: TextView
+        var busy = false
+        fun essayer() {
+            val code = field.text.toString()
+            if (busy || code.isBlank()) return
+            if (Coffre.lu(code) == null) return error.dire(getString(R.string.cloud_wrong))
+            busy = true
+            error.text = getString(R.string.cloud_searching)
+            error.visibility = View.VISIBLE
+            app.nuage.faire({ rejoindre(code) }) { fin ->
+                busy = false
+                if (isDestroyed) return@faire
+                when (fin) {
+                    Nuage.Fin.FAIT -> { app.sons.jouer(Son.VALIDATION); fini() }
+                    Nuage.Fin.ABSENT -> error.dire(getString(R.string.cloud_wrong))
+                    Nuage.Fin.TROP_RECENT -> error.dire(getString(R.string.cloud_newer))
+                    Nuage.Fin.HORS_LIGNE -> error.dire(getString(R.string.cloud_offline))
+                }
+            }
+        }
+        field = champ(getString(R.string.cloud_code), false, ::essayer)
+        colonne.ajouter(field, dp(420), top = 22)
+        error = erreur()
+        rangee(android.R.string.ok to ::essayer, android.R.string.cancel to ::finish)
+        field.requestFocus()
+    }
+
     // --- A parent allows one thing
 
     private fun demande() {
@@ -235,6 +296,8 @@ class SeuilActivity : PageActivity() {
         const val NOUVEAU = "nouveau"
         const val MOT = "mot"
         const val SECOURS = "secours"
+        const val MAISON = "maison"
+        const val REJOINDRE = "rejoindre"
         private val COULEURS = listOf(0xFF1E88E5, 0xFFD81B60, 0xFF00897B, 0xFF8E24AA, 0xFFFB8C00, 0xFF3949AB).map { it.toInt() }
         fun intention(context: Context, mode: String = QUI, compte: String? = null): Intent = Intent(context, SeuilActivity::class.java).putExtra(MODE, mode).putExtra(COMPTE, compte)
     }

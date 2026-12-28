@@ -3,16 +3,20 @@ package com.leanbitlab.ltvl.media
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.os.Build
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Fills a temporary file in [dir] and moves it to [target]: a failure leaves the old file, and nothing half-written. */
 internal fun replaceFile(target: File, dir: File, fill: (File) -> Unit) {
     val part = File.createTempFile("part", null, dir)
     try {
         fill(part)
-        if (!part.renameTo(target)) throw IOException("Cannot replace ${target.name}")
+        if (Build.VERSION.SDK_INT >= 26) Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE) // also over an old file on Windows, where the tests may run
+        else if (!part.renameTo(target)) throw IOException("Cannot replace ${target.name}")
     } finally {
         part.delete()
     }

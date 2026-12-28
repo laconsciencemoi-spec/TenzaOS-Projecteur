@@ -168,6 +168,16 @@ class LauncherActivity : Activity(), HomeHost {
         if (!introEnCours) startActivity(SeuilActivity.intention(this))
     }
 
+    /** The settings of another account, or changed on another device: this screen is made again with them, once nobody is in the middle of something. */
+    private fun reprendreProfil(): Boolean {
+        if (!app.profilNeuf || introEnCours || enAttente != null || moving != null || drawer?.isOpen == true) return false
+        app.profilNeuf = false
+        lastFocus = null
+        recreate()
+        return true
+    }
+    private val surProfil: () -> Unit = { if (resumed) reprendreProfil() }
+
     /** For the Atelier: another account takes over. */
     fun verrouillerMaintenant() = verrouiller()
 
@@ -204,7 +214,7 @@ class LauncherActivity : Activity(), HomeHost {
         if (intro != null) return
         introEnCours = true
         intro = IntroView(this, ambiance(app.prefs.ambianceId)).also {
-            it.fin = { introEnCours = false; if (resumed) { verrouiller(); showNotice() } }
+            it.fin = { introEnCours = false; if (resumed && !reprendreProfil()) { verrouiller(); showNotice() } }
             views.root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         // Behind the boot animation nobody would see or hear it: it starts once the window is in front.
@@ -246,6 +256,7 @@ class LauncherActivity : Activity(), HomeHost {
             return
         }
         Secours.surveiller(this)
+        app.surProfil = surProfil
         views = ActivityLauncherBinding.inflate(layoutInflater)
         setContentView(views.root)
         views.clock.inter(600)
@@ -335,9 +346,12 @@ class LauncherActivity : Activity(), HomeHost {
         super.onResume()
         if (passeNeuf) {
             passeNeuf = false
-        } else if (app.comptes.passe) {
-            app.comptes.passe = false
-            closeDrawer()
+        } else {
+            if (app.comptes.passe) {
+                app.comptes.passe = false
+                closeDrawer()
+            }
+            if (reprendreProfil()) return
         }
         passeUtilise = false
         montrerIntro() // the box woke up
@@ -358,6 +372,7 @@ class LauncherActivity : Activity(), HomeHost {
     override fun onPause() {
         resumed = false
         drawer?.applyAccent() // a colour picked but not yet applied must survive leaving or recreating the activity
+        app.nuage.demander(1000)
         handler.removeCallbacks(idle)
         super.onPause()
     }
@@ -376,6 +391,7 @@ class LauncherActivity : Activity(), HomeHost {
     }
 
     override fun onDestroy() {
+        if (app.surProfil === surProfil) app.surProfil = null
         packageReceiver?.let(app.apps::unwatch)
         scope.cancel()
         super.onDestroy()
@@ -889,6 +905,8 @@ class LauncherActivity : Activity(), HomeHost {
         if (!passeUtilise) app.comptes.passe = false // an app opened from here keeps it until the return
         views.categories.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         restoreFocus(lastFocus)
+        app.nuage.demander()
+        if (app.profilNeuf) handler.post(surProfil)
     }
 
     /** The language chosen in the app, which can differ from the system's. */

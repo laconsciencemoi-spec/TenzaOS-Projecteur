@@ -1,0 +1,14 @@
+rules_version = '2';
+// A record opens only for who knows its address: 64 characters made from the secret code of a home. No list, no other field.
+// What is inside is encrypted on the devices (tenza/Coffre.kt).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /coffres/{id} {
+      allow get, delete: if id.matches('^[0-9a-f]{64}$');
+      allow create, update: if id.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasOnly(['d'])
+        && request.resource.data.d is bytes
+        && request.resource.data.d.size() <= 1000000;
+    }
+  }
+}
