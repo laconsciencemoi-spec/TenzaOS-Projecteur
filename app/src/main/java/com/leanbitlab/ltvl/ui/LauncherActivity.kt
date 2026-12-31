@@ -85,6 +85,7 @@ import com.leanbitlab.ltvl.system.launchIntent
 import com.leanbitlab.ltvl.system.Release
 import com.leanbitlab.ltvl.system.isNewer
 import com.leanbitlab.ltvl.system.latestRelease
+import com.leanbitlab.ltvl.tenza.DecompteView
 import com.leanbitlab.ltvl.tenza.IntroView
 import com.leanbitlab.ltvl.tenza.Secours
 import com.leanbitlab.ltvl.tenza.SecoursActivity
@@ -92,7 +93,9 @@ import com.leanbitlab.ltvl.tenza.SeuilActivity
 import com.leanbitlab.ltvl.tenza.Son
 import com.leanbitlab.ltvl.tenza.TraficView
 import com.leanbitlab.ltvl.tenza.ambiance
+import com.leanbitlab.ltvl.tenza.anneeMois
 import com.leanbitlab.ltvl.tenza.inter
+import com.leanbitlab.ltvl.tenza.nouvelAn
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -143,6 +146,7 @@ class LauncherActivity : Activity(), HomeHost {
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             updateClock()
+            planifierDecompte()
             statusBar.refresh() // data usage changes while we sit here
             if (app.prefs.timeBasedWallpaper && app.wallpaper.name(true) != wallpaperShown) loadWallpaper() // day turned to night
         }
@@ -170,7 +174,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     /** The settings of another account, or changed on another device: this screen is made again with them, once nobody is in the middle of something. */
     private fun reprendreProfil(): Boolean {
-        if (!app.profilNeuf || introEnCours || enAttente != null || moving != null || drawer?.isOpen == true) return false
+        if (!app.profilNeuf || introEnCours || decompte != null || enAttente != null || moving != null || drawer?.isOpen == true) return false
         app.profilNeuf = false
         lastFocus = null
         recreate()
@@ -214,7 +218,7 @@ class LauncherActivity : Activity(), HomeHost {
         if (intro != null) return
         introEnCours = true
         intro = IntroView(this, ambiance(app.prefs.ambianceId)).also {
-            it.fin = { introEnCours = false; if (resumed && !reprendreProfil()) { verrouiller(); showNotice() } }
+            it.fin = { introEnCours = false; if (resumed && !reprendreProfil()) { verrouiller(); planifierDecompte(); showNotice() } }
             views.root.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         // Behind the boot animation nobody would see or hear it: it starts once the window is in front.
@@ -236,6 +240,66 @@ class LauncherActivity : Activity(), HomeHost {
             handler.postDelayed(lancerIntro, if (SystemClock.elapsedRealtime() < 120_000) 1200 else 150)
         }
     }
+
+    // --- The last minute of the year
+
+    private var decompte: DecompteView? = null
+    private val lancerDecompte = Runnable { planifierDecompte() }
+
+    /** Counts down the last minute of the year on the home screen. Asked again at every return, every minute and every change of the clock. */
+    private fun planifierDecompte() {
+        handler.removeCallbacks(lancerDecompte)
+        val now = app.heure()
+        val cible = nouvelAn(now)
+        val reste = cible - now
+        views.root.keepScreenOn = decompte != null || reste in 0..VEILLEE_MS // the TV's own screensaver would hide it
+        if (!resumed || reste <= -DecompteView.FETE_MS || cible == app.decompteVu || decompte?.essai == false) return
+        if (reste > DecompteView.DUREE_MS) {
+            if (reste <= VEILLEE_MS) handler.postDelayed(lancerDecompte, reste - DecompteView.DUREE_MS)
+            return
+        }
+        // Someone is typing, or has not said who they are: it joins the countdown afterwards.
+        if (introEnCours || app.comptes.verrouille || enAttente != null || currentFocus is EditText) return
+        montrerDecompte(cible, anneeMois(cible).first, false)
+    }
+
+    /** For the Atelier, in December: the same minute, right now. */
+    fun essayerDecompte() {
+        val now = app.heure()
+        if (decompte == null) montrerDecompte(now + DecompteView.DUREE_MS, anneeMois(now).first + 1, true)
+    }
+
+    private fun montrerDecompte(cible: Long, annee: Int, essai: Boolean) {
+        retirerDecompte() // a trial gives way to the real one
+        val vue = DecompteView(this, ambiance(app.prefs.ambianceId), cible, annee, essai) { app.heure() }
+        decompte = vue
+        moving = null
+        closeDrawer()
+        handler.removeCallbacks(idle)
+        vue.seconde = { if (it == 0) app.sons.jouer(Son.DEMARRAGE) else if (it <= 10) app.sons.jouer(Son.VALIDATION) }
+        vue.fin = ::finirDecompte
+        views.root.keepScreenOn = true
+        views.root.addView(vue, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        (views.statusBar.parent as View).animate().alpha(0f).setDuration(500).start() // only the city stays behind
+    }
+
+    private fun retirerDecompte() {
+        val vue = decompte ?: return
+        decompte = null
+        vue.fin = null
+        views.root.removeView(vue)
+        (views.statusBar.parent as View).run { animate().cancel(); alpha = 1f }
+    }
+
+    /** It ended, or Back was pressed. */
+    private fun finirDecompte() {
+        decompte?.let { if (!it.essai && it.cible - app.heure() <= DecompteView.DUREE_MS) app.decompteVu = it.cible } // else the clock was set back
+        retirerDecompte()
+        resetIdle()
+        planifierDecompte()
+        if (decompte == null && resumed && !reprendreProfil()) showNotice()
+    }
+
     private val idle = Runnable { startActivity(Intent(this, OledScreensaverActivity::class.java)) }
 
     /** A TV may accept the request and then refuse to run the chosen screensaver: we would still have the focus. */
@@ -365,12 +429,15 @@ class LauncherActivity : Activity(), HomeHost {
         drawer?.refresh()
         resetIdle()
         resumed = true
+        planifierDecompte()
         showNotice()
         lookForUpdate()
     }
 
     override fun onPause() {
         resumed = false
+        handler.removeCallbacks(lancerDecompte)
+        retirerDecompte() // the return takes it up where the clock is
         drawer?.applyAccent() // a colour picked but not yet applied must survive leaving or recreating the activity
         app.nuage.demander(1000)
         handler.removeCallbacks(idle)
@@ -710,6 +777,8 @@ class LauncherActivity : Activity(), HomeHost {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (app.comptes.verrouille) return true // the login screen is on its way
+        // Under the countdown nothing can be opened by accident. Back leaves it, and the volume still works.
+        if (decompte != null && (!event.isSystem || event.keyCode == KeyEvent.KEYCODE_MENU)) return true
         val down = event.action == KeyEvent.ACTION_DOWN
         val code = event.keyCode
         if (down) {
@@ -825,6 +894,10 @@ class LauncherActivity : Activity(), HomeHost {
     private fun handleBack() {
         if (app.comptes.verrouille) return
         when {
+            decompte != null -> {
+                app.sons.jouer(Son.RETOUR)
+                finirDecompte()
+            }
             moving != null -> {
                 moving = null
                 app.sons.jouer(Son.RETOUR)
@@ -907,6 +980,7 @@ class LauncherActivity : Activity(), HomeHost {
         restoreFocus(lastFocus)
         app.nuage.demander()
         if (app.profilNeuf) handler.post(surProfil)
+        if (decompte == null) handler.post(lancerDecompte) // it may have waited for the end of a text
     }
 
     /** The language chosen in the app, which can differ from the system's. */
@@ -1131,7 +1205,7 @@ class LauncherActivity : Activity(), HomeHost {
 
     /** One at a time, and only where it can be seen: a notice counts as shown from then on. */
     private fun showNotice() {
-        if (!noticesReady || !resumed || introEnCours || app.comptes.verrouille || app.comptes.restreint || drawer?.isOpen == true || moving != null) return
+        if (!noticesReady || !resumed || introEnCours || decompte != null || app.comptes.verrouille || app.comptes.restreint || drawer?.isOpen == true || moving != null) return
         if (!offerBackdrop() && !offerImport() && !showWhatsNewIfDue()) demanderAvis()
     }
 
@@ -1173,7 +1247,7 @@ class LauncherActivity : Activity(), HomeHost {
             app.prefs.updateChecked = now
             val current = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
             if (!isNewer(release.version, current) || release.version == app.prefs.updateLater) return@launch
-            if (!resumed || drawer?.isOpen == true || moving != null || app.comptes.verrouille) { app.prefs.updateChecked = 0; return@launch }
+            if (!resumed || decompte != null || drawer?.isOpen == true || moving != null || app.comptes.verrouille) { app.prefs.updateChecked = 0; return@launch }
             announce(release)
         }
     }
@@ -1242,6 +1316,8 @@ class LauncherActivity : Activity(), HomeHost {
 }
 
 private const val INTRO_AU_PLUS_TARD_MS = 5000L
+/** From 11 p.m. on December 31 the screen stays on while the home screen is shown. */
+private const val VEILLEE_MS = 60 * 60 * 1000L
 private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
 const val REQUEST_RESTORE = 1
 const val REQUEST_WATCH = 2

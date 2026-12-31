@@ -341,4 +341,10 @@
     <string name="cloud_erase_yes">Yes, erase for all. Each device keeps its accounts</string>
     <string name="cloud_erased">The online copy is erased.</string>
     <string name="cloud_remove_here">Only on this device. The home code is needed to get the accounts back.</string>
+    <string name="countdown_title">%d arrives in</string>
+    <plurals name="countdown_seconds"><item quantity="one">second</item><item quantity="other">seconds</item></plurals>
+    <string name="countdown_happy">Happy New Year!</string>
+    <string name="countdown_back">Back: menu</string>
+    <string name="countdown_back_test">Trial  ·  Back: menu</string>
+    <string name="countdown_try">Try the New Year countdown</string>
 </resources>

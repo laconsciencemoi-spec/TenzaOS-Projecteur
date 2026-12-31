@@ -64,6 +64,7 @@ import com.leanbitlab.ltvl.system.latestRelease
 import com.leanbitlab.ltvl.system.WeatherReceiver
 import com.leanbitlab.ltvl.tenza.AMBIANCES
 import com.leanbitlab.ltvl.tenza.alpha
+import com.leanbitlab.ltvl.tenza.anneeMois
 import com.leanbitlab.ltvl.tenza.inter
 import com.leanbitlab.ltvl.tenza.nomCategorie
 import com.leanbitlab.ltvl.tenza.AppliVideo
@@ -79,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -403,6 +405,7 @@ class SettingsDrawer(private val activity: LauncherActivity, val root: ViewGroup
                 item(R.string.background, value = if (hasPicture()) null else (BACKDROPS.find { it.id == prefs.gradientId } ?: BACKDROPS.first()).name) { background() }
                 if (!hasPicture() && (prefs.gradientId ?: VILLE) == VILLE) toggle(R.string.tenza_traffic, prefs.decorAnime) { prefs.decorAnime = it }
                 toggle(R.string.tenza_intro, prefs.intro) { prefs.intro = it }
+                if (anneeMois((activity.application as LtvApp).heure()).second == Calendar.DECEMBER) item(R.string.countdown_try) { activity.closeDrawer(); activity.essayerDecompte() }
                 toggle(R.string.time_wallpaper, prefs.timeBasedWallpaper) { prefs.timeBasedWallpaper = it }
                 if (prefs.timeBasedWallpaper) {
                     item(R.string.pick_day_wallpaper) { activity.pickPicture("wallpaper_day") }

@@ -62,6 +62,10 @@ class LtvApp : Application() {
     /** The logo shows when the launcher starts and when the box wakes up, not at every return to the home screen. */
     var introVue = false
 
+    /** The New Year whose countdown was seen to the end, or closed: it does not come back. */
+    var decompteVu = 0L
+    internal var heure: () -> Long = System::currentTimeMillis // tests put their own
+
     /** Many boxes sleep instead of switching off: the launcher stays in memory and never starts again. */
     private val ecran = object : BroadcastReceiver() {
         private val main = Handler(Looper.getMainLooper())

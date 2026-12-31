@@ -36,7 +36,7 @@ Sous Windows, le test `theWallpaperIsDecodedOnlyOnce`, repris du projet d'origin
 
 TenzaOS Projecteur est une version modifiée de [L2TvLauncher](https://github.com/LeanBitLab/L2TvLauncher), de LeanBitLab. Le projet d'origine et cette version sont sous licence [GPL-3.0](LICENSE). L'historique complet d'origine est conservé dans ce dépôt.
 
-Modifié en décembre 2026 : décor, ambiances, tuiles, sons, logo, mode de secours, mises à jour et textes français.
+Modifié en décembre 2026 : décor, ambiances, tuiles, sons, logo, mode de secours, mises à jour, décompte du Nouvel An et textes français.
 
 - Police : [Inter](https://rsms.me/inter/), licence SIL Open Font 1.1.
 - Sons (`app/src/main/res/raw/`) : créés avec [ElevenLabs](https://elevenlabs.io), offre gratuite. Ils suivent les conditions d'ElevenLabs et non la GPL ; ne les utilise pas pour un usage commercial.

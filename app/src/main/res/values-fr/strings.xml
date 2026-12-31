@@ -340,4 +340,10 @@
     <string name="cloud_erase_yes">Oui, effacer pour tous. Chaque appareil garde ses comptes</string>
     <string name="cloud_erased">La copie en ligne est effacée.</string>
     <string name="cloud_remove_here">Seulement sur cet appareil. Pour retrouver les comptes, il faudra le code de la maison.</string>
+    <string name="countdown_title">%d arrive dans</string>
+    <plurals name="countdown_seconds"><item quantity="one">seconde</item><item quantity="many">secondes</item><item quantity="other">secondes</item></plurals>
+    <string name="countdown_happy">Bonne année !</string>
+    <string name="countdown_back">Retour : menu</string>
+    <string name="countdown_back_test">Essai  ·  Retour : menu</string>
+    <string name="countdown_try">Essayer le décompte du Nouvel An</string>
 </resources>

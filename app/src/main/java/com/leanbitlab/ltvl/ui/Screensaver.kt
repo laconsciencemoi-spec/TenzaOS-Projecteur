@@ -7,6 +7,8 @@ import android.animation.TimeInterpolator
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.TypedValue
 import android.util.Property
@@ -26,8 +28,10 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import com.leanbitlab.ltvl.LtvApp
+import com.leanbitlab.ltvl.tenza.DecompteView
 import com.leanbitlab.ltvl.tenza.ambiance
 import com.leanbitlab.ltvl.tenza.inter
+import com.leanbitlab.ltvl.tenza.nouvelAn
 import kotlin.concurrent.thread
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -270,6 +274,17 @@ internal class DriftingClock(context: Context) : FrameLayout(context) {
 }
 
 class OledScreensaverActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val reveillon = Runnable { finish() }
+
+    /** Makes room for the countdown of the home screen, one minute before the New Year. */
+    override fun onStart() {
+        super.onStart()
+        val now = (application as LtvApp).heure()
+        val wait = nouvelAn(now) - now - DecompteView.DUREE_MS
+        if (wait > 0) handler.postDelayed(reveillon, wait)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         (application as LtvApp).evictBitmaps()
@@ -281,6 +296,7 @@ class OledScreensaverActivity : Activity() {
     /** Another app opened on top: the clock would keep animating behind it. */
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(reveillon)
         finish()
     }
 
